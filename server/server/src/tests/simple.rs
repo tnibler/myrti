@@ -112,8 +112,8 @@ impl Test {
             data_dir: DataDir {
                 path: PathBuf::from("data_directory"),
                 name: None,
-                db_path: None,
             },
+            db_path: PathBuf::from("myrti_media.db"),
             bin_paths: BinPaths {
                 exiftool: Some((
                     PathBuf::from("../scripts/test-shims/exiftool.sh"),

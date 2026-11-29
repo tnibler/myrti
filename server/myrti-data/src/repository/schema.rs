@@ -32,6 +32,7 @@ diesel::table! {
         is_series_selection -> Nullable<Integer>,
         gps_latitude -> Nullable<BigInt>,
         gps_longitude -> Nullable<BigInt>,
+        gps_source -> Integer,
     }
 }
 

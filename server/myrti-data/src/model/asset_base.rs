@@ -5,7 +5,7 @@ use chrono::{DateTime, FixedOffset, Utc};
 use eyre::eyre;
 use serde::Serialize;
 
-use crate::model::{AssetSeriesId, FileId, MirrorCorrection, RotationCorrection};
+use crate::{model::{AssetSeriesId, FileId, MirrorCorrection, RotationCorrection}, repository::db_entity::GpsSource};
 
 use super::{AssetId, AssetRootDirId, AssetType};
 
@@ -36,6 +36,7 @@ pub struct AssetBase {
     pub taken_date: DateTime<Utc>,
     pub timestamp_info: TimestampInfo,
     pub gps_coordinates: Option<GpsCoordinates>,
+    pub gps_source: GpsSource,
     pub in_series: Option<InSeries>,
 }
 
@@ -67,12 +68,6 @@ pub enum TimestampInfo {
 pub struct Size {
     pub width: i32,
     pub height: i32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ThumbnailType {
-    SmallSquare,
-    LargeOrigAspect,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

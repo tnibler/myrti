@@ -11,18 +11,15 @@ use tracing::instrument;
 
 use super::schema;
 use super::{
-    db_entity::{
-        DbAsset, DbAssetPathOnDisk, DbAssetThumbnail, DbInsertAsset, to_db_asset_ty,
-        to_db_timezone_info,
-    },
-    util::{datetime_to_db_repr, hash_u64_to_vec8, to_db_thumbnail_type},
+    db_entity::{DbAsset, DbAssetPathOnDisk, DbAssetThumbnail, DbInsertAsset, to_db_timezone_info},
+    util::datetime_to_db_repr,
 };
 use crate::db::DbConn;
 use crate::model::{
     self, Asset, AssetFile, AssetId, AssetPathOnDisk, AssetRootDirId, AssetSpe, AssetThumbnail,
-    AssetThumbnailId, AssetType, CreateAsset, CreateAssetSpe, DuplicateFile, DuplicateFileId,
-    FileId, Image, IsOriginalStreamable, MirrorCorrection, OriginalStreaming, RotationCorrection,
-    ThumbnailType, TimestampInfo, Video,
+    AssetThumbnailId, AssetType, CreateAsset, CreateAssetSpe, DuplicateFileId, FileId, Image,
+    IsOriginalStreamable, MirrorCorrection, OriginalStreaming, RotationCorrection, ThumbnailType,
+    TimestampInfo, Video,
 };
 use crate::repository::db_entity::{
     DbAssetFile, DbImageFile, DbInsertAssetFile, DbInsertVideoFile, DbVideoFile,
@@ -333,10 +330,10 @@ pub fn create_asset(conn: &mut DbConn, create_asset: CreateAsset) -> Result<Asse
         let insertable_file = DbInsertAssetFile {
             file_id: None,
             asset_id: Some(0),
-            asset_type: to_db_asset_ty(match &create_asset.spe {
+            asset_type: match &create_asset.spe {
                 CreateAssetSpe::Image(_) => AssetType::Image,
                 CreateAssetSpe::Video(_) => AssetType::Video,
-            }),
+            },
             root_dir_id: create_asset.base.root_dir_id.0,
             file_type: create_asset.base.file_type.into(),
             file_path: create_asset.base.file_path.as_str().into(),
@@ -348,12 +345,7 @@ pub fn create_asset(conn: &mut DbConn, create_asset: CreateAsset) -> Result<Asse
             verified_at: datetime_to_db_repr(&now),
             width: create_asset.base.size.width,
             height: create_asset.base.size.height,
-            rotation_correction: match create_asset.base.rotation_correction {
-                RotationCorrection::CW0 => 0,
-                RotationCorrection::CW90 => 1,
-                RotationCorrection::CW180 => 2,
-                RotationCorrection::CW270 => 3,
-            },
+            rotation_correction: create_asset.base.rotation_correction,
             exiftool_output: Cow::Borrowed(&create_asset.base.exiftool_output),
         };
         let file_id: i64 = insert_into(schema::AssetFile::table)
@@ -364,10 +356,10 @@ pub fn create_asset(conn: &mut DbConn, create_asset: CreateAsset) -> Result<Asse
 
         let insertable: DbInsertAsset = DbInsertAsset {
             asset_id: None,
-            asset_type: to_db_asset_ty(match &create_asset.spe {
+            asset_type: match &create_asset.spe {
                 CreateAssetSpe::Image(_) => AssetType::Image,
                 CreateAssetSpe::Video(_) => AssetType::Video,
-            }),
+            },
             rep_file_id: Some(file_id),
             is_hidden: i32::from(create_asset.base.is_hidden),
             taken_date: datetime_to_db_repr(&create_asset.base.taken_date),
@@ -375,6 +367,7 @@ pub fn create_asset(conn: &mut DbConn, create_asset: CreateAsset) -> Result<Asse
             timezone_info: to_db_timezone_info(&create_asset.base.timestamp_info),
             gps_latitude: create_asset.base.gps_coordinates.map(|c| c.lat),
             gps_longitude: create_asset.base.gps_coordinates.map(|c| c.lon),
+            gps_source: create_asset.base.gps_source,
         };
         let asset_id: i64 = insert_into(schema::Asset::table)
             .values(&insertable)
@@ -435,7 +428,7 @@ pub fn insert_asset_thumbnail(
     let id: i64 = diesel::insert_into(AssetThumbnail::table)
         .values((
             AssetThumbnail::file_id.eq(thumbnail.file_id.0),
-            AssetThumbnail::ty.eq(to_db_thumbnail_type(thumbnail.ty)),
+            AssetThumbnail::ty.eq(thumbnail.ty),
             AssetThumbnail::width.eq(thumbnail.size.width),
             AssetThumbnail::height.eq(thumbnail.size.height),
             AssetThumbnail::format_name.eq(thumbnail.format.to_string()),
@@ -652,17 +645,16 @@ pub fn get_files_without_thumbhash(conn: &mut DbConn) -> Result<Vec<FileId>> {
         .filter(
             AssetFile::thumb_hash.is_null().and(
                 AssetFile::asset_type
-                    .eq(to_db_asset_ty(AssetType::Image))
+                    .eq(AssetType::Image)
                     // videos only if they already have usable a thumbnail in original aspect ratio
                     // to create a thumbhash from
                     .or(AssetFile::asset_type
-                        .eq(to_db_asset_ty(AssetType::Video))
+                        .eq(AssetType::Video)
                         .and(diesel::dsl::exists(
                             AssetThumbnail::table.filter(
-                                AssetThumbnail::file_id.eq(AssetFile::file_id).and(
-                                    AssetThumbnail::ty
-                                        .eq(to_db_thumbnail_type(ThumbnailType::LargeOrigAspect)),
-                                ),
+                                AssetThumbnail::file_id
+                                    .eq(AssetFile::file_id)
+                                    .and(AssetThumbnail::ty.eq(ThumbnailType::LargeOrigAspect)),
                             ),
                         ))),
             ),
@@ -788,12 +780,11 @@ pub fn get_asset_has_ghi_index(
     file_id: FileId,
 ) -> Result<Option<IsOriginalStreamable>> {
     use schema::VideoFile;
-    let r: Option<i32> = VideoFile::table
+    VideoFile::table
         .find(file_id.0)
         .select(VideoFile::original_streaming)
-        .get_result(conn)
-        .context("querying VideoFile for original_streaming")?;
-    r.map(IsOriginalStreamable::try_from).transpose()
+        .get_result::<Option<IsOriginalStreamable>>(conn)
+        .context("querying VideoFile for original_streaming")
 }
 
 pub fn set_asset_ghi_disabled(
@@ -831,7 +822,7 @@ pub fn set_asset_original_streamable(
     conn.immediate_transaction(|conn| {
         let n_affected = diesel::update(VideoFile::table.find(file_id.0))
             .set((
-                VideoFile::original_streaming.eq(i32::from(state.is_streamable)),
+                VideoFile::original_streaming.eq(state.is_streamable),
                 VideoFile::original_streaming_state.eq(match state.is_streamable {
                     IsOriginalStreamable::None => None,
                     _ => Some(i32::from(state.is_done)),

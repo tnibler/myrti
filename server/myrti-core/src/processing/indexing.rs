@@ -267,6 +267,7 @@ async fn index_file(
         exiftool_output: exiftool_json,
         hash: Some(hash),
         gps_coordinates: coordinates,
+        gps_source: GpsSource::Exif,
     };
     let create_asset = CreateAsset {
         base: create_asset_base,

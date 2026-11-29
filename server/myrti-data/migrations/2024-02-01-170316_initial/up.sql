@@ -40,6 +40,9 @@ CREATE TABLE Asset (
   -- latitude and longitude are stored multipled by 10e8
   , gps_latitude INTEGER
   , gps_longitude INTEGER
+  -- 0: coordinates from EXIF data, or null if there aren't any
+  -- 1: coordinates set by user, can be null if manually cleared
+  , gps_source INTEGER NOT NULL
 
   -- these are just to make some foreign keys work
   , CONSTRAINT unique_asset_type UNIQUE(asset_id, asset_type)
@@ -52,6 +55,7 @@ CREATE TABLE Asset (
   , UNIQUE(rep_file_id, asset_type)
   , FOREIGN KEY (series_id) REFERENCES AssetSeries(series_id)
   , CONSTRAINT opt_cols_gps CHECK((gps_latitude IS NULL AND gps_longitude IS NULL) OR (gps_latitude IS NOT NULL AND gps_longitude IS NOT NULL))
+  , CONSTRAINT enum_gps_source CHECK (gps_source IN (0, 1))
 );
 
 CREATE TABLE AssetFile (

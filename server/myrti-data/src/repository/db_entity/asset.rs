@@ -3,12 +3,12 @@ use std::borrow::Cow;
 use camino::Utf8PathBuf as PathBuf;
 use chrono::FixedOffset;
 use diesel::prelude::*;
+use diesel::types::Enum;
 use eyre::{Context, Result, eyre};
 
 use crate::model::{
-    AssetBase, AssetFile, AssetId, AssetPathOnDisk, AssetRootDirId, AssetSeriesId, AssetType,
-    FileId, GpsCoordinates, Image, InSeries, IsOriginalStreamable, MirrorCorrection,
-    OriginalStreaming, RotationCorrection, Size, TimestampInfo, Video,
+    AssetBase, AssetFile, AssetId, AssetPathOnDisk, AssetRootDirId, AssetSeriesId, FileId,
+    GpsCoordinates, Image, InSeries, OriginalStreaming, Size, TimestampInfo, Video,
 };
 use crate::repository::util::{datetime_from_db_repr, hash_vec8_to_u64};
 
@@ -22,7 +22,7 @@ use crate::repository::util::{datetime_from_db_repr, hash_vec8_to_u64};
 pub struct DbAssetFile {
     pub file_id: i64,
     pub asset_id: i64,
-    pub asset_type: i32,
+    pub asset_type: AssetType,
     pub root_dir_id: i64,
     pub file_type: String,
     pub file_path: String,
@@ -32,9 +32,39 @@ pub struct DbAssetFile {
     pub deleted_on_disk: i32,
     pub width: i32,
     pub height: i32,
-    pub rotation_correction: i32,
-    pub mirror_correction: i32,
+    pub rotation_correction: RotationCorrection,
+    pub mirror_correction: MirrorCorrection,
     pub thumb_hash: Option<String>,
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default, Enum)]
+#[diesel(sql_type = diesel::sql_types::Integer)]
+pub enum RotationCorrection {
+    #[default]
+    CW0 = 0,
+    CW90 = 1,
+    CW180 = 2,
+    CW270 = 3,
+}
+
+impl RotationCorrection {
+    pub const fn degrees(&self) -> i32 {
+        match self {
+            RotationCorrection::CW0 => 0,
+            RotationCorrection::CW90 => 90,
+            RotationCorrection::CW180 => 180,
+            RotationCorrection::CW270 => 270,
+        }
+    }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default, Enum)]
+#[diesel(sql_type = diesel::sql_types::Integer)]
+pub enum MirrorCorrection {
+    #[default]
+    None = 0,
+    Horizontal = 1,
+    Vertical = 2,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Identifiable, Queryable, QueryableByName, Selectable)]
@@ -43,7 +73,7 @@ pub struct DbAssetFile {
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
 pub struct DbAsset {
     pub asset_id: i64,
-    pub asset_type: i32,
+    pub asset_type: AssetType,
     pub rep_file_id: i64,
     pub series_id: Option<i64>,
     pub is_series_selection: Option<i32>,
@@ -53,6 +83,21 @@ pub struct DbAsset {
     pub timezone_info: i32,
     pub gps_latitude: Option<i64>,
     pub gps_longitude: Option<i64>,
+    pub gps_source: GpsSource,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Copy, Hash, Enum)]
+#[diesel(sql_type = diesel::sql_types::Integer)]
+pub enum AssetType {
+    Image = 1,
+    Video = 2,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Enum)]
+#[diesel(sql_type = diesel::sql_types::Integer)]
+pub enum GpsSource {
+    Exif = 0,
+    User = 1,
 }
 
 #[derive(
@@ -67,6 +112,15 @@ pub struct DbImageFile {
     pub image_format_name: String,
 }
 
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Enum)]
+#[diesel(sql_type = diesel::sql_types::Integer)]
+pub enum IsOriginalStreamable {
+    None = 0,
+    VideoOnly = 1,
+    AudioOnly = 2,
+    VideoAudio = 3,
+}
+
 #[derive(
     Debug, Clone, PartialEq, Eq, Identifiable, Queryable, QueryableByName, Selectable, Associations,
 )]
@@ -79,7 +133,7 @@ pub struct DbVideoFile {
     pub video_codec_name: String,
     pub video_bitrate: Option<i64>,
     pub audio_codec_name: Option<String>,
-    pub original_streaming: Option<i32>,
+    pub original_streaming: Option<IsOriginalStreamable>,
     pub original_streaming_state: Option<i32>,
     pub ghi_disabled: i32,
     pub max_iframe_interval: Option<i32>,
@@ -94,7 +148,7 @@ impl TryFrom<DbAssetFile> for AssetFile {
         let hash: Option<u64> = Some(hash_vec8_to_u64(value.hash)?);
         Ok(AssetFile {
             id: FileId(value.file_id),
-            ty: from_db_asset_ty(value.asset_type)?,
+            ty: value.asset_type,
             root_dir_id: AssetRootDirId(value.root_dir_id),
             file_type: value.file_type,
             file_path: value.file_path.into(),
@@ -106,29 +160,8 @@ impl TryFrom<DbAssetFile> for AssetFile {
                 width: value.width,
                 height: value.height,
             },
-            rotation_correction: match value.rotation_correction {
-                0 => RotationCorrection::CW0,
-                1 => RotationCorrection::CW90,
-                2 => RotationCorrection::CW180,
-                3 => RotationCorrection::CW270,
-                other => {
-                    return Err(eyre!(
-                        "Invalid value {} in column AssetFile.rotation_correction",
-                        other
-                    ));
-                }
-            },
-            mirror_correction: match value.mirror_correction {
-                0 => MirrorCorrection::None,
-                1 => MirrorCorrection::Horizontal,
-                2 => MirrorCorrection::Vertical,
-                other => {
-                    return Err(eyre!(
-                        "Invalid value {} in column AssetFile.mirror_correction",
-                        other
-                    ));
-                }
-            },
+            rotation_correction: value.rotation_correction,
+            mirror_correction: value.mirror_correction,
             thumbhash: value.thumb_hash,
         })
     }
@@ -162,11 +195,12 @@ impl TryFrom<DbAsset> for AssetBase {
         Ok(AssetBase {
             id: AssetId(value.asset_id),
             rep_file_id: FileId(value.rep_file_id),
-            ty: from_db_asset_ty(value.asset_type)?,
+            ty: value.asset_type,
             is_hidden: value.is_hidden != 0,
             taken_date: datetime_from_db_repr(value.taken_date)?,
             timestamp_info,
             gps_coordinates: coords,
+            gps_source: value.gps_source,
             in_series,
         })
     }
@@ -176,10 +210,6 @@ impl TryFrom<DbVideoFile> for Video {
     type Error = eyre::Report;
 
     fn try_from(value: DbVideoFile) -> Result<Self, Self::Error> {
-        let original_streamable = value
-            .original_streaming
-            .map(IsOriginalStreamable::try_from)
-            .transpose()?;
         Ok(Video {
             file_id: FileId(value.file_id),
             video_codec_name: value.video_codec_name,
@@ -187,7 +217,7 @@ impl TryFrom<DbVideoFile> for Video {
             audio_codec_name: value.audio_codec_name,
             max_iframe_interval: value.max_iframe_interval,
             original_streaming: match (
-                original_streamable,
+                value.original_streaming,
                 value.ghi_disabled,
                 value.original_streaming_state,
             ) {
@@ -233,7 +263,7 @@ impl TryFrom<DbImageFile> for Image {
 pub struct DbInsertAssetFile<'a> {
     pub file_id: Option<i64>,
     pub asset_id: Option<i64>,
-    pub asset_type: i32,
+    pub asset_type: AssetType,
     pub root_dir_id: i64,
     pub file_type: Cow<'a, str>,
     pub file_path: Cow<'a, str>,
@@ -243,7 +273,7 @@ pub struct DbInsertAssetFile<'a> {
 
     pub width: i32,
     pub height: i32,
-    pub rotation_correction: i32,
+    pub rotation_correction: RotationCorrection,
     pub exiftool_output: Cow<'a, [u8]>,
 }
 
@@ -252,7 +282,7 @@ pub struct DbInsertAssetFile<'a> {
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
 pub struct DbInsertAsset<'a> {
     pub asset_id: Option<i64>,
-    pub asset_type: i32,
+    pub asset_type: AssetType,
     pub rep_file_id: Option<i64>,
     pub is_hidden: i32,
     pub taken_date: i64,
@@ -260,6 +290,7 @@ pub struct DbInsertAsset<'a> {
     pub timezone_info: i32,
     pub gps_latitude: Option<i64>,
     pub gps_longitude: Option<i64>,
+    pub gps_source: GpsSource,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Insertable)]
@@ -272,27 +303,12 @@ pub struct DbInsertVideoFile<'a> {
     pub video_bitrate: Option<i64>,
     pub video_duration_ms: Option<i64>,
     pub audio_codec_name: Option<Cow<'a, str>>,
-    pub original_streaming: Option<i32>,
+    pub original_streaming: Option<IsOriginalStreamable>,
     pub ghi_disabled: i32,
     pub original_streaming_state: Option<i32>,
     pub max_iframe_interval: Option<i32>,
     pub frame_rate_num: Option<i32>,
     pub frame_rate_denom: Option<i32>,
-}
-
-pub fn to_db_asset_ty(ty: AssetType) -> i32 {
-    match ty {
-        AssetType::Image => 1,
-        AssetType::Video => 2,
-    }
-}
-
-pub fn from_db_asset_ty(i: i32) -> Result<AssetType> {
-    match i {
-        1 => Ok(AssetType::Image),
-        2 => Ok(AssetType::Video),
-        _ => Err(eyre!("Invalid column ty in Asset row")),
-    }
 }
 
 // TODO roundtrip proptests making sure that composition of these is identity
@@ -347,29 +363,5 @@ impl TryFrom<DbAssetPathOnDisk> for AssetPathOnDisk {
             path_in_asset_root: PathBuf::from(value.path_in_asset_root),
             asset_root_path: PathBuf::from(value.asset_root_path),
         })
-    }
-}
-
-impl TryFrom<i32> for IsOriginalStreamable {
-    type Error = eyre::Report;
-    fn try_from(value: i32) -> Result<Self, Self::Error> {
-        match value {
-            0 => Ok(Self::None),
-            1 => Ok(Self::VideoOnly),
-            2 => Ok(Self::AudioOnly),
-            3 => Ok(Self::VideoAudio),
-            other => Err(eyre!("invalid IsOriginalStreamable value {}", other)),
-        }
-    }
-}
-
-impl From<IsOriginalStreamable> for i32 {
-    fn from(value: IsOriginalStreamable) -> Self {
-        match value {
-            IsOriginalStreamable::None => 0,
-            IsOriginalStreamable::VideoOnly => 1,
-            IsOriginalStreamable::AudioOnly => 2,
-            IsOriginalStreamable::VideoAudio => 3,
-        }
     }
 }

@@ -6,6 +6,10 @@ use crate::model::DuplicateFileId;
 
 use super::{AssetBase, AssetFile, AssetRootDirId, FileId, GpsCoordinates, Size, TimestampInfo};
 
+pub use crate::repository::db_entity::{
+    AssetType, GpsSource, IsOriginalStreamable, MirrorCorrection, RotationCorrection, ThumbnailType,
+};
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Image {
     pub file_id: FileId,
@@ -70,42 +74,6 @@ pub enum CreateAssetSpe {
     Video(CreateAssetVideo),
 }
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default)]
-pub enum RotationCorrection {
-    #[default]
-    CW0,
-    CW90,
-    CW180,
-    CW270,
-}
-
-impl RotationCorrection {
-    pub const fn degrees(&self) -> i32 {
-        match self {
-            RotationCorrection::CW0 => 0,
-            RotationCorrection::CW90 => 90,
-            RotationCorrection::CW180 => 180,
-            RotationCorrection::CW270 => 270,
-        }
-    }
-}
-
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default)]
-pub enum MirrorCorrection {
-    #[default]
-    None,
-    Horizontal,
-    Vertical,
-}
-
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum IsOriginalStreamable {
-    None,
-    VideoOnly,
-    AudioOnly,
-    VideoAudio,
-}
-
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub struct OriginalStreaming {
     pub is_streamable: IsOriginalStreamable,
@@ -142,6 +110,7 @@ pub struct CreateAssetBase {
     /// JSON output of exiftool
     pub exiftool_output: Vec<u8>,
     pub gps_coordinates: Option<GpsCoordinates>,
+    pub gps_source: GpsSource,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

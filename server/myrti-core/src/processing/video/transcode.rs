@@ -1,3 +1,5 @@
+use std::fmt::Write;
+
 use crate::catalog::{
     encoding_target::{CodecTarget, Scale, VideoEncodingTarget},
     operation::package_video::AudioEncodingTarget,
@@ -14,6 +16,9 @@ pub fn ffmpeg_video_flags(encoding_target: &VideoEncodingTarget) -> Vec<String> 
                 "-preset".to_owned(),
                 target.preset.to_string(),
             ];
+            if let Some(bitrate) = encoding_target.bitrate_cap {
+                f.extend(["-b:v".to_owned(), format!("{}k", bitrate)]);
+            }
             if let Some(interv) = encoding_target.force_keyframe_interval {
                 f.extend([
                     "-g".to_owned(),
@@ -24,15 +29,11 @@ pub fn ffmpeg_video_flags(encoding_target: &VideoEncodingTarget) -> Vec<String> 
                     format!("expr:gte(t,n_forced*{})", interv),
                     "-sc_threshold".to_owned(),
                     "0".to_owned(),
-                ])
+                ]);
             }
             if let Some(tune) = target.tune {
                 f.push("-tune".to_owned());
                 f.push(tune.to_string());
-            }
-            if let Some(max_bitrate) = target.max_bitrate {
-                f.push("-maxrate".to_owned());
-                f.push(max_bitrate.to_string());
             }
 
             f
@@ -45,16 +46,21 @@ pub fn ffmpeg_video_flags(encoding_target: &VideoEncodingTarget) -> Vec<String> 
                 target.crf.crf().to_string(),
             ];
             if let Some(preset) = target.preset {
-                f.push("-preset".to_string());
-                f.push(preset.preset().to_string());
+                f.extend(["-preset".to_owned(), format!("{}", preset.preset())]);
             }
-            if let Some(max_bitrate) = target.max_bitrate {
-                f.push("-maxrate".to_string());
-                f.push(max_bitrate.to_string());
+            let mut svtav1_params = Vec::default();
+            if let Some(grain) = target.film_grain {
+                svtav1_params.push(format!("film-grain={}", grain));
             }
             if let Some(fast_decode) = target.fast_decode {
-                f.push("-svtav1-params".to_string());
-                f.push(format!("fast-decode={}", fast_decode.fast_decode()));
+                svtav1_params.push(format!("fast-decode={}", fast_decode.fast_decode()));
+            }
+            if let Some(mbr) = encoding_target.bitrate_cap {
+                svtav1_params.push(format!("mbr={}k", mbr));
+            }
+            if !svtav1_params.is_empty() {
+                f.push("-svtav1-params".to_owned());
+                f.push(svtav1_params.join(":"));
             }
             if let Some(interv) = encoding_target.force_keyframe_interval {
                 f.extend([
@@ -101,7 +107,6 @@ fn ffmpeg_avc_flags_assembled_correctly() {
         preset: Preset::Medium,
         tune: Some(Tune::Zerolatency),
         crf: Crf::try_from(24).unwrap(),
-        max_bitrate: Some(10_000_000),
     });
     let scale = Some(Scale::WidthKeepAspect { width: 1280 });
     let expected = [
@@ -111,10 +116,10 @@ fn ffmpeg_avc_flags_assembled_correctly() {
         "24",
         "-preset",
         "medium",
+        "-b:v",
+        "10000k",
         "-tune",
         "zerolatency",
-        "-maxrate",
-        "10000000",
         "-vf",
         "scale=1280:-2",
     ];
@@ -122,6 +127,7 @@ fn ffmpeg_avc_flags_assembled_correctly() {
         codec,
         scale,
         force_keyframe_interval: None,
+        bitrate_cap: Some(10_000),
     });
     assert_eq!(expected.as_slice(), &actual);
 }
@@ -132,8 +138,8 @@ fn ffmpeg_av1_command_assembled_correctly() {
     let codec = CodecTarget::AV1(AV1Target {
         preset: Some(Preset::try_from(8).unwrap()),
         crf: Crf::try_from(45).unwrap(),
-        max_bitrate: Some(4_000_000),
         fast_decode: Some(FastDecode::try_from(1).unwrap()),
+        film_grain: Some(3),
     });
     let scale: Option<Scale> = Some(Scale::HeightKeepAspect { height: 500 });
     let expected = [
@@ -143,10 +149,8 @@ fn ffmpeg_av1_command_assembled_correctly() {
         "45",
         "-preset",
         "8",
-        "-maxrate",
-        "4000000",
         "-svtav1-params",
-        "fast-decode=1",
+        "film-grain=3:fast-decode=1:mbr=4000k",
         "-vf",
         "scale=-2:500",
     ];
@@ -154,6 +158,7 @@ fn ffmpeg_av1_command_assembled_correctly() {
         codec,
         scale,
         force_keyframe_interval: None,
+        bitrate_cap: Some(4_000),
     });
     assert_eq!(expected.as_slice(), &actual);
 }

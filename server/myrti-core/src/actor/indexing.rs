@@ -299,9 +299,11 @@ async fn index_asset_root(
             let relative = canon
                 .strip_prefix(&canon_root_path)
                 .expect("subdirectory must have root as prefix");
-            ent.file_type().is_dir()
-                || !exclude_set.is_match(relative)
-                || include_set.is_match(relative)
+            let excluded = exclude_set.is_match(relative);
+            let included = include_set.is_match(relative);
+            let is_dir = ent.file_type().is_dir();
+            tracing::trace!(?canon, ?relative, ?excluded, ?included, ?is_dir);
+            !excluded || included || is_dir
         })
     {
         if cancel.is_cancelled() {

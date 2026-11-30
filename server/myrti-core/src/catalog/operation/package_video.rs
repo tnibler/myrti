@@ -325,10 +325,6 @@ pub async fn do_package_video(
         }
     }
 
-    create_merged_manifest(&mut conn, storage, file_id)
-        .await
-        .wrap_err("error creating merged MPD manifes")?;
-
     if let PackageVideoTask::CreateGHIIndex { .. } | PackageVideoTask::DashSegment =
         package_video.task
     {
@@ -337,6 +333,10 @@ pub async fn do_package_video(
         })
         .await??;
     }
+
+    create_merged_manifest(&mut conn, storage, file_id)
+        .await
+        .wrap_err("error creating merged MPD manifest")?;
 
     Ok(())
 }
@@ -429,7 +429,7 @@ async fn create_merged_manifest(
         repository::asset::get_asset_has_ghi_index(conn, file_id)
     })
     .await??;
-    if has_ghi.is_some_and(|s| s != IsOriginalStreamable::None) {
+    if has_ghi.is_some_and(|s| s.is_streamable != IsOriginalStreamable::None && s.is_done) {
         let mpd_key = storage_key::dash_file(file_id, format_args!("original/stream.mpd"));
         let mut mpd_str = String::new();
         storage

@@ -778,13 +778,20 @@ pub fn set_asset_max_iframe_interval(
 pub fn get_asset_has_ghi_index(
     conn: &mut DbConn,
     file_id: FileId,
-) -> Result<Option<IsOriginalStreamable>> {
+) -> Result<Option<OriginalStreaming>> {
     use schema::VideoFile;
-    VideoFile::table
+    let row = VideoFile::table
         .find(file_id.0)
-        .select(VideoFile::original_streaming)
-        .get_result::<Option<IsOriginalStreamable>>(conn)
-        .context("querying VideoFile for original_streaming")
+        .select((
+            VideoFile::original_streaming,
+            VideoFile::original_streaming_state,
+        ))
+        .get_result::<(Option<IsOriginalStreamable>, Option<i32>)>(conn)
+        .context("querying VideoFile for original_streaming")?;
+    Ok(row.0.map(|streaming| OriginalStreaming {
+        is_streamable: streaming,
+        is_done: row.1.unwrap_or(0) != 0,
+    }))
 }
 
 pub fn set_asset_ghi_disabled(

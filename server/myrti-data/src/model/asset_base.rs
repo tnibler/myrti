@@ -5,7 +5,10 @@ use chrono::{DateTime, FixedOffset, Utc};
 use eyre::eyre;
 use serde::Serialize;
 
-use crate::{model::{AssetSeriesId, FileId, MirrorCorrection, RotationCorrection}, repository::db_entity::GpsSource};
+use crate::{
+    model::{AssetSeriesId, FileId, MirrorCorrection, RotationCorrection},
+    repository::db_entity::GpsSource,
+};
 
 use super::{AssetId, AssetRootDirId, AssetType};
 

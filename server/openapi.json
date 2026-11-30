@@ -721,6 +721,74 @@
         }
       }
     },
+    "/api/timeline/mapBbox/sections": {
+      "get": {
+        "tags": [
+          "crate::routes::timeline"
+        ],
+        "operationId": "getSectionsInGeoBbox",
+        "parameters": [
+          {
+            "name": "bbox",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/GetSectionsInBboxQuery"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelineSectionsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/timeline/mapBbox/sections/{id}": {
+      "get": {
+        "tags": [
+          "crate::routes::timeline"
+        ],
+        "operationId": "getSegmentsInGeoBbox",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "bbox",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/GetSegmentsInBboxQuery"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelineSegmentsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/timeline/rebuild": {
       "post": {
         "tags": [
@@ -1362,6 +1430,33 @@
       "FileId": {
         "type": "string"
       },
+      "GetSectionsInBboxQuery": {
+        "type": "object",
+        "required": [
+          "latMin",
+          "latMax",
+          "lonMin",
+          "lonMax"
+        ],
+        "properties": {
+          "latMax": {
+            "type": "number",
+            "format": "double"
+          },
+          "latMin": {
+            "type": "number",
+            "format": "double"
+          },
+          "lonMax": {
+            "type": "number",
+            "format": "double"
+          },
+          "lonMin": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "GetSectionsQuery": {
         "type": "object",
         "properties": {
@@ -1372,6 +1467,33 @@
               }
             ],
             "nullable": true
+          }
+        }
+      },
+      "GetSegmentsInBboxQuery": {
+        "type": "object",
+        "required": [
+          "latMin",
+          "latMax",
+          "lonMin",
+          "lonMax"
+        ],
+        "properties": {
+          "latMax": {
+            "type": "number",
+            "format": "double"
+          },
+          "latMin": {
+            "type": "number",
+            "format": "double"
+          },
+          "lonMax": {
+            "type": "number",
+            "format": "double"
+          },
+          "lonMin": {
+            "type": "number",
+            "format": "double"
           }
         }
       },
@@ -1706,27 +1828,15 @@
         "required": [
           "id",
           "numAssets",
-          "totalNormalizedWidth",
-          "startDate",
-          "endDate"
+          "totalNormalizedWidth"
         ],
         "properties": {
-          "endDate": {
-            "type": "string",
-            "format": "date-time",
-            "description": "date of *oldest* asset in range"
-          },
           "id": {
             "$ref": "#/components/schemas/TimelineSectionId"
           },
           "numAssets": {
             "type": "integer",
             "format": "int32"
-          },
-          "startDate": {
-            "type": "string",
-            "format": "date-time",
-            "description": "date of *most recent* asset in range"
           },
           "totalNormalizedWidth": {
             "type": "number",

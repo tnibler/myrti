@@ -206,6 +206,13 @@ export interface EditTimelineGroupRequest {
 
 export type FileId = string;
 
+export interface GetSectionsInBboxQuery {
+  latMax: number;
+  latMin: number;
+  lonMax: number;
+  lonMin: number;
+}
+
 /**
  * @nullable
  */
@@ -214,6 +221,13 @@ export type GetSectionsQueryInitialAssetId = AssetId | null;
 export interface GetSectionsQuery {
   /** @nullable */
   initialAssetId?: GetSectionsQueryInitialAssetId;
+}
+
+export interface GetSegmentsInBboxQuery {
+  latMax: number;
+  latMin: number;
+  lonMax: number;
+  lonMin: number;
 }
 
 export type HideAssetAction = (typeof HideAssetAction)[keyof typeof HideAssetAction];
@@ -380,12 +394,8 @@ export interface TimelineMonthSlice {
 }
 
 export interface TimelineSection {
-  /** date of *oldest* asset in range */
-  endDate: string;
   id: TimelineSectionId;
   numAssets: number;
-  /** date of *most recent* asset in range */
-  startDate: string;
   totalNormalizedWidth: number;
 }
 
@@ -442,6 +452,14 @@ export type RegenerateThumbnail200 = unknown | null;
  * @nullable
  */
 export type DeleteSeries200 = unknown | null;
+
+export type GetSectionsInGeoBboxParams = {
+  bbox: GetSectionsInBboxQuery;
+};
+
+export type GetSegmentsInGeoBboxParams = {
+  bbox: GetSegmentsInBboxQuery;
+};
 
 export type GetTimelineSectionsParams = {
   /**
@@ -609,6 +627,27 @@ export const addAssetsToSeries = <TData = AxiosResponse<AssetSeries>>(
   return axios.patch(`/api/photoSeries/${id}`, addAssetsToSeriesRequest, options);
 };
 
+export const getSectionsInGeoBbox = <TData = AxiosResponse<TimelineSectionsResponse>>(
+  params: GetSectionsInGeoBboxParams,
+  options?: AxiosRequestConfig,
+): Promise<TData> => {
+  return axios.get(`/api/timeline/mapBbox/sections`, {
+    ...options,
+    params: { ...params, ...options?.params },
+  });
+};
+
+export const getSegmentsInGeoBbox = <TData = AxiosResponse<TimelineSegmentsResponse>>(
+  id: string,
+  params: GetSegmentsInGeoBboxParams,
+  options?: AxiosRequestConfig,
+): Promise<TData> => {
+  return axios.get(`/api/timeline/mapBbox/sections/${id}`, {
+    ...options,
+    params: { ...params, ...options?.params },
+  });
+};
+
 export const rebuildTimeline = <TData = AxiosResponse<void>>(
   options?: AxiosRequestConfig,
 ): Promise<TData> => {
@@ -667,6 +706,8 @@ export type GetAllAssetsGeojsonResult = AxiosResponse<string>;
 export type CreateSeriesResult = AxiosResponse<CreateSeriesResponse>;
 export type DeleteSeriesResult = AxiosResponse<DeleteSeries200>;
 export type AddAssetsToSeriesResult = AxiosResponse<AssetSeries>;
+export type GetSectionsInGeoBboxResult = AxiosResponse<TimelineSectionsResponse>;
+export type GetSegmentsInGeoBboxResult = AxiosResponse<TimelineSegmentsResponse>;
 export type RebuildTimelineResult = AxiosResponse<void>;
 export type GetTimelineSectionsResult = AxiosResponse<TimelineSectionsResponse>;
 export type GetTimelineSegmentsResult = AxiosResponse<TimelineSegmentsResponse>;

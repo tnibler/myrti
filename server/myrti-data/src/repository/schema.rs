@@ -273,6 +273,17 @@ diesel::table! {
     }
 }
 
+diesel::table! {
+    GeoIndex (asset_id, lat_min, lat_max, lon_max, is_hidden) {
+        asset_id -> BigInt,
+        lat_min -> Double,
+        lat_max -> Double,
+        lon_min -> Double,
+        lon_max -> Double,
+        is_hidden -> Integer,
+    }
+}
+
 diesel::joinable!(AlbumItem -> Album (album_id));
 diesel::joinable!(AlbumItem -> Asset (asset_id));
 diesel::joinable!(AlbumThumbnail -> Album (album_id));

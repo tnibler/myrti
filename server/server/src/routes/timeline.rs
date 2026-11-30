@@ -4,21 +4,22 @@ use axum::{
     routing::{get, post},
 };
 use chrono::{DateTime, Utc};
-use eyre::{Context, Result};
+use eyre::{Context, Result, eyre};
 use serde::{Deserialize, Serialize};
+use tower_http::ServiceExt;
 use tracing::instrument;
 use utoipa::{IntoParams, ToSchema};
 
 use myrti_data::{
     db::PooledDbConn,
-    repository::timeline::{AssetsInTimeline, TimelineSegmentType},
+    repository::timeline::{AssetsInTimeline, GeoBbox, TimelineSegmentType},
 };
 use myrti_data::{interact, model, repository};
 
 use crate::{
     app_state::SharedState,
     asset_queries::make_api_asset,
-    http_error::ApiResult,
+    http_error::{ApiResult, HttpErrorExt},
     schema::{AssetId, AssetSeriesId, TimelineGroupId, TimelineSectionId, asset::AssetWithSpe},
 };
 
@@ -27,6 +28,12 @@ pub fn router() -> Router<SharedState> {
         .route("/rebuild", post(rebuild_timeline))
         .route("/sections", get(get_timeline_sections))
         .route("/sections/{id}", get(get_timeline_segments))
+        .nest(
+            "/mapBbox",
+            Router::new()
+                .route("/sections", get(get_sections_in_geo_bbox))
+                .route("/sections/{id}", get(get_segments_in_geo_bbox)),
+        )
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -51,10 +58,6 @@ pub struct TimelineSection {
     pub id: TimelineSectionId,
     pub num_assets: i32,
     pub total_normalized_width: f64,
-    /// date of *most recent* asset in range
-    pub start_date: DateTime<Utc>,
-    /// date of *oldest* asset in range
-    pub end_date: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -114,8 +117,6 @@ pub async fn get_timeline_sections(
         id: TimelineSectionId(section.id.0.to_string()),
         num_assets: section.num_assets,
         total_normalized_width: section.total_normalized_width,
-        start_date: section.start_date,
-        end_date: section.end_date,
     })
     .collect();
     let section_months: Vec<Vec<TimelineMonthSlice>> =
@@ -155,7 +156,7 @@ pub async fn get_timeline_sections(
         })
         .await??;
         if let Some(section_id) = section_id {
-            let segments = build_segments_response(&conn, section_id).await?;
+            let segments = build_segments_in_section(&conn, section_id).await?;
             Some(TimelineSegmentsWithId {
                 section_id: section_id.into(),
                 segments,
@@ -239,11 +240,150 @@ pub async fn get_timeline_segments(
     let section_id: model::TimelineSectionId =
         section_id.try_into().wrap_err("invalid sectionId")?;
     let conn = app_state.pool.get().await?;
-    let segments = build_segments_response(&conn, section_id).await?;
+    let segments = build_segments_in_section(&conn, section_id).await?;
     Ok(Json(TimelineSegmentsResponse { segments }))
 }
 
-async fn build_segments_response(
+#[derive(Debug, Clone, Deserialize, ToSchema, IntoParams)]
+#[serde(rename_all = "camelCase")]
+pub struct GetSectionsInBboxQuery {
+    pub lat_min: f64,
+    pub lat_max: f64,
+    pub lon_min: f64,
+    pub lon_max: f64,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/timeline/mapBbox/sections",
+    responses(
+        (status = 200, body=TimelineSectionsResponse)
+    ),
+    params(
+        ("bbox" = GetSectionsInBboxQuery, Query,),
+    ),
+)]
+#[tracing::instrument(fields(request = true), skip(app_state))]
+pub async fn get_sections_in_geo_bbox(
+    Query(query): Query<GetSectionsInBboxQuery>,
+    State(app_state): State<SharedState>,
+) -> ApiResult<Json<TimelineSectionsResponse>> {
+    let conn = app_state.pool.get().await?;
+    let bbox = GeoBbox {
+        lat_min: query.lat_min,
+        lat_max: query.lat_max,
+        lon_min: query.lon_min,
+        lon_max: query.lon_max,
+    };
+    let bbox2 = bbox.clone();
+    let sections: Vec<TimelineSection> = interact!(conn, move |conn| {
+        repository::timeline::get_sections_in_geo_bbox(conn, &bbox2)
+    })
+    .await??
+    .into_iter()
+    .map(|section| TimelineSection {
+        id: TimelineSectionId(section.id.0.to_string()),
+        num_assets: section.num_assets,
+        total_normalized_width: section.total_normalized_width,
+    })
+    .collect();
+    // FIXME: factor out copy paste with regular sections endpoint
+    let months = interact!(conn, move |conn| {
+        repository::timeline::get_months_in_geo_bbox(conn, &bbox)
+    })
+    .await??
+    .into_iter()
+    .map(|month| {
+        (
+            month.section_idx,
+            TimelineMonthSlice {
+                year: month.year,
+                month: month.month,
+                num_assets: month.num_assets,
+                total_normalized_width: month.total_normalized_width,
+            },
+        )
+    })
+    .fold(
+        (-1, Vec::new()),
+        |(last_section_idx, mut acc): (i64, Vec<Vec<TimelineMonthSlice>>),
+         (section_idx, month_slice): (i64, TimelineMonthSlice)| {
+            if let Some(last) = acc.last_mut()
+                && last_section_idx == section_idx
+            {
+                last.push(month_slice);
+            } else {
+                acc.push(Vec::from([month_slice]));
+            }
+            (section_idx, acc)
+        },
+    )
+    .1;
+    Ok(Json(TimelineSectionsResponse {
+        sections,
+        months_summary: months,
+        initial_asset_section: None,
+    }))
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema, IntoParams)]
+#[serde(rename_all = "camelCase")]
+pub struct GetSegmentsInBboxQuery {
+    pub lat_min: f64,
+    pub lat_max: f64,
+    pub lon_min: f64,
+    pub lon_max: f64,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/timeline/mapBbox/sections/{id}",
+    responses(
+        (status = 200, body=TimelineSegmentsResponse)
+    ),
+    params(
+        ("id" = String, Path,),
+        ("bbox" = GetSegmentsInBboxQuery, Query,),
+    ),
+)]
+#[tracing::instrument(fields(request = true), skip(app_state))]
+pub async fn get_segments_in_geo_bbox(
+    Path(section_id): Path<String>,
+    Query(query): Query<GetSegmentsInBboxQuery>,
+    State(app_state): State<SharedState>,
+) -> ApiResult<Json<TimelineSegmentsResponse>> {
+    let conn = app_state.pool.get().await?;
+    let bbox = GeoBbox {
+        lat_min: query.lat_min,
+        lat_max: query.lat_max,
+        lon_min: query.lon_min,
+        lon_max: query.lon_max,
+    };
+    let (section_start, section_end) = match section_id.split_once("-") {
+        Some((start, end)) => match (start.parse::<i64>(), end.parse::<i64>()) {
+            (Ok(start), Ok(end)) => (start, end),
+            _ => return Err(eyre!("invalid section id").into_400()),
+        },
+        None => match section_id.parse::<i64>() {
+            Ok(id) => (id, id),
+            _ => return Err(eyre!("invalid section id").into_400()),
+        },
+    };
+    let segments = {
+        let segments = interact!(conn, move |conn| {
+            repository::timeline::get_segments_in_geo_bbox(
+                conn,
+                (section_start.into(), section_end.into()),
+                &bbox,
+            )
+        })
+        .await??;
+        build_segments_response(segments).await?
+    };
+    Ok(Json(TimelineSegmentsResponse { segments }))
+}
+
+async fn build_segments_in_section(
     conn: &PooledDbConn,
     section_id: model::TimelineSectionId,
 ) -> Result<Vec<TimelineSegment>> {
@@ -251,6 +391,12 @@ async fn build_segments_response(
         repository::timeline::get_segments_in_section(conn, section_id)
     })
     .await??;
+    build_segments_response(segments).await
+}
+
+async fn build_segments_response(
+    segments: Vec<repository::timeline::TimelineSegment>,
+) -> Result<Vec<TimelineSegment>> {
     let mut result: Vec<TimelineSegment> = Vec::default();
     for segment in segments {
         let mut timeline_items = Vec::default();

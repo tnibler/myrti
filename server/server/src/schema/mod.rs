@@ -2,6 +2,7 @@ pub mod album;
 pub mod asset;
 mod asset_root_dir;
 pub mod asset_series;
+pub mod config;
 pub mod id_types;
 pub use album::*;
 pub use asset_root_dir::*;

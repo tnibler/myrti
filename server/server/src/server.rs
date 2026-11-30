@@ -94,6 +94,7 @@ pub async fn make_app(
         .nest("/api/timelinegroups", routes::timeline_group::router())
         .nest("/api/jobs", routes::jobs::router())
         .nest("/api/map", routes::map::router())
+        .nest("/api/config", routes::config::router())
         .nest("/api", routes::api_router())
         .layer(cors)
         .with_state(shared_state);

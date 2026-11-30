@@ -22,6 +22,7 @@ pub mod map;
 pub mod photo_series;
 pub mod timeline;
 pub mod timeline_group;
+pub mod config;
 
 #[derive(Deserialize)]
 struct QueryIndexAssetRoot {

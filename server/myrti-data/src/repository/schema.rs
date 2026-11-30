@@ -1,3 +1,5 @@
+use crate::repository::schema_config;
+
 diesel::table! {
     Album (album_id) {
         album_id -> BigInt,
@@ -255,25 +257,6 @@ diesel::table! {
 }
 
 diesel::table! {
-    AcceptableVideoCodec (codec_name) {
-        codec_name -> Text,
-    }
-}
-
-diesel::table! {
-    AcceptableAudioCodec (codec_name) {
-        codec_name -> Text,
-    }
-}
-
-diesel::table! {
-    VideoQualityLadder (size, bitrate) {
-        size -> Integer,
-        bitrate -> BigInt,
-    }
-}
-
-diesel::table! {
     GeoIndex (asset_id, lat_min, lat_max, lon_max, is_hidden) {
         asset_id -> BigInt,
         lat_min -> Double,
@@ -324,7 +307,8 @@ diesel::allow_tables_to_appear_in_same_query!(
     DeletedAutoAssetSeries,
     VideoFile,
     TimelineItem,
-    AcceptableVideoCodec,
-    AcceptableAudioCodec,
     AssetsInTimelineGroup,
+    schema_config::AcceptableVideoCodec,
+    schema_config::AcceptableAudioCodec,
+    schema_config::VideoQualityLadder,
 );

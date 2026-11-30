@@ -495,6 +495,22 @@ pub fn get_video_files_with_no_acceptable_video_repr(
             SELECT AssetFile.*, VideoFile.* 
             FROM AssetFile INNER JOIN VideoFile ON AssetFile.file_id = VideoFile.file_id
             WHERE
+            (
+                NOT EXISTS
+                (
+                    SELECT 1 FROM DisableVideoTranscodingGlob
+                    WHERE DisableVideoTranscodingGlob.kind = 1
+                    AND DisableVideoTranscodingGlob.is_include = 0
+                    AND AssetFile.file_path GLOB pattern
+                )
+                OR EXISTS
+                (
+                    SELECT 1 FROM DisableVideoTranscodingGlob
+                    WHERE DisableVideoTranscodingGlob.is_include = 1
+                    AND AssetFile.file_path GLOB pattern
+                )
+            )
+            AND
             NOT EXISTS
             (
                 SELECT * FROM
@@ -538,9 +554,22 @@ pub fn get_missing_video_ladders(
                 FROM VideoQualityLadder r1
             )
             , Vidrep AS (SELECT *, MIN(VideoRepresentation.width, VideoRepresentation.height) AS minor_dim FROM VideoRepresentation)
-            , MajorDim AS (SELECT AssetFile.file_id, MAX(AssetFile.width, AssetFile.height) AS minor_dim FROM AssetFile WHERE AssetFile.asset_type = 2)
-            SELECT AssetFile.*, VideoFile.*, Ladder.dim_upper AS minor_dim, Ladder.bitrate AS bitrate FROM
-            AssetFile INNER JOIN VideoFile ON AssetFile.file_id = VideoFile.file_id
+            , FilteredAsset AS (
+                SELECT * FROM AssetFile
+                WHERE AssetFile.asset_type = 2 AND (NOT EXISTS (
+                    SELECT 1 FROM DisableVideoTranscodingGlob
+                    WHERE is_include = 0
+                    AND AssetFile.file_path GLOB pattern
+                )
+                OR EXISTS (
+                    SELECT 1 FROM DisableVideoTranscodingGlob
+                    WHERE is_include = 1
+                    AND AssetFile.file_path GLOB pattern
+                ))
+            )
+            , MajorDim AS (SELECT file_id, MAX(width, height) AS minor_dim FROM FilteredAsset)
+            SELECT FilteredAsset.*, VideoFile.*, Ladder.dim_upper AS minor_dim, Ladder.bitrate AS bitrate FROM
+            FilteredAsset INNER JOIN VideoFile ON FilteredAsset.file_id = VideoFile.file_id
             INNER JOIN MajorDim ON VideoFile.file_id = MajorDim.file_id
             INNER JOIN Ladder ON MajorDim.minor_dim > Ladder.dim_upper
             LEFT JOIN Vidrep

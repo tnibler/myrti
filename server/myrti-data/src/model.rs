@@ -5,6 +5,7 @@ mod asset_projections;
 mod asset_root_dir;
 mod asset_series;
 mod asset_thumbnail;
+pub mod config;
 mod data_dir;
 mod failed_job;
 mod id_types;

@@ -165,6 +165,12 @@ export interface CreateAlbumResponse {
   albumId: number;
 }
 
+export interface CreateDisableVideoTranscodingRequest {
+  is_include: boolean;
+  kind: DisableVideoTranscoding;
+  pattern: string;
+}
+
 export interface CreateSeriesRequest {
   assetIds: AssetId[];
 }
@@ -190,6 +196,24 @@ export interface DeleteAlbumItemRequest {
 export interface DisableDashGhiRequest {
   fileIds: FileId[];
 }
+
+export type DisableVideoTranscoding =
+  (typeof DisableVideoTranscoding)[keyof typeof DisableVideoTranscoding];
+
+// eslint-disable-next-line @typescript-eslint/no-redeclare
+export const DisableVideoTranscoding = {
+  qualityLadder: 'qualityLadder',
+  allTranscoding: 'allTranscoding',
+} as const;
+
+export interface DisableVideoTranscodingGlob {
+  id: DisableVideoTranscodingGlobId;
+  isInclude: boolean;
+  kind: DisableVideoTranscoding;
+  pattern: string;
+}
+
+export type DisableVideoTranscodingGlobId = string;
 
 export type EditTimelineGroup = (typeof EditTimelineGroup)[keyof typeof EditTimelineGroup];
 
@@ -429,6 +453,10 @@ export interface TimelineSegmentsWithId {
   segments: TimelineSegment[];
 }
 
+export interface UpdateDisableVideoTranscodingRequest {
+  pattern: string;
+}
+
 export interface Video {
   hasDash: boolean;
 }
@@ -535,6 +563,48 @@ export const setAssetIsSeriesSelection = <TData = AxiosResponse<SetAssetIsSeries
   options?: AxiosRequestConfig,
 ): Promise<TData> => {
   return axios.post(`/api/assets/${id}/seriesSelection`, setAssetSeriesSelectionRequest, options);
+};
+
+export const getDisableVideoTranscodingGlobs = <
+  TData = AxiosResponse<DisableVideoTranscodingGlob[]>,
+>(
+  options?: AxiosRequestConfig,
+): Promise<TData> => {
+  return axios.get(`/api/config/disableVideoTranscoding`, options);
+};
+
+export const createDisableVideoTranscodingGlob = <
+  TData = AxiosResponse<DisableVideoTranscodingGlobId>,
+>(
+  createDisableVideoTranscodingRequest: CreateDisableVideoTranscodingRequest,
+  options?: AxiosRequestConfig,
+): Promise<TData> => {
+  return axios.post(
+    `/api/config/disableVideoTranscoding`,
+    createDisableVideoTranscodingRequest,
+    options,
+  );
+};
+
+export const deleteDisableVideoTranscodingGlob = <TData = AxiosResponse<void>>(
+  id: string,
+  options?: AxiosRequestConfig,
+): Promise<TData> => {
+  return axios.delete(`/api/config/disableVideoTranscoding/${id}`, options);
+};
+
+export const updateDisableVideoTranscodingGlob = <
+  TData = AxiosResponse<DisableVideoTranscodingGlob>,
+>(
+  id: string,
+  updateDisableVideoTranscodingRequest: UpdateDisableVideoTranscodingRequest,
+  options?: AxiosRequestConfig,
+): Promise<TData> => {
+  return axios.patch(
+    `/api/config/disableVideoTranscoding/${id}`,
+    updateDisableVideoTranscodingRequest,
+    options,
+  );
 };
 
 export const disableGhiStreaming = <TData = AxiosResponse<DisableGhiStreaming200>>(
@@ -695,6 +765,10 @@ export type GetAlbumThumbnailResult = AxiosResponse<string>;
 export type SetAssetsHiddenResult = AxiosResponse<void>;
 export type GetAssetResult = AxiosResponse<Asset>;
 export type SetAssetIsSeriesSelectionResult = AxiosResponse<SetAssetIsSeriesSelectionResponse>;
+export type GetDisableVideoTranscodingGlobsResult = AxiosResponse<DisableVideoTranscodingGlob[]>;
+export type CreateDisableVideoTranscodingGlobResult = AxiosResponse<DisableVideoTranscodingGlobId>;
+export type DeleteDisableVideoTranscodingGlobResult = AxiosResponse<void>;
+export type UpdateDisableVideoTranscodingGlobResult = AxiosResponse<DisableVideoTranscodingGlob>;
 export type DisableGhiStreamingResult = AxiosResponse<DisableGhiStreaming200>;
 export type RegenerateThumbnailResult = AxiosResponse<RegenerateThumbnail200>;
 export type GetImageAssetRepresentationResult = AxiosResponse<string>;

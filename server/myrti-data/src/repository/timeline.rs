@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use chrono::{DateTime, Datelike, Utc, format::Numeric::Quarter};
+use chrono::{DateTime, Datelike, Utc};
 use diesel::{
     RunQueryDsl, Selectable, SelectableHelper,
     connection::SimpleConnection,

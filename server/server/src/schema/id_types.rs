@@ -70,6 +70,9 @@ pub struct TimelineSectionId(pub String);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Hash, ToSchema)]
 pub struct AssetSeriesId(pub String);
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Hash, ToSchema)]
+pub struct DisableVideoTranscodingGlobId(pub String);
+
 impl_api_id!(AlbumId);
 impl_api_id!(AlbumItemId);
 impl_api_id!(AssetId);
@@ -79,3 +82,4 @@ impl_api_id!(ImageRepresentationId);
 impl_api_id!(TimelineGroupId);
 impl_api_id!(TimelineSectionId);
 impl_api_id!(AssetSeriesId);
+impl_api_id!(DisableVideoTranscodingGlobId);

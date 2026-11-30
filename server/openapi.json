@@ -321,6 +321,118 @@
         }
       }
     },
+    "/api/config/disableVideoTranscoding": {
+      "get": {
+        "tags": [
+          "crate::routes::config"
+        ],
+        "operationId": "getDisableVideoTranscodingGlobs",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DisableVideoTranscodingGlob"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "crate::routes::config"
+        ],
+        "operationId": "createDisableVideoTranscodingGlob",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDisableVideoTranscodingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisableVideoTranscodingGlobId"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/config/disableVideoTranscoding/{id}": {
+      "delete": {
+        "tags": [
+          "crate::routes::config"
+        ],
+        "operationId": "deleteDisableVideoTranscodingGlob",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "crate::routes::config"
+        ],
+        "operationId": "updateDisableVideoTranscodingGlob",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDisableVideoTranscodingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisableVideoTranscodingGlob"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/files/disableGhiStreaming": {
       "post": {
         "tags": [
@@ -1315,6 +1427,25 @@
           }
         }
       },
+      "CreateDisableVideoTranscodingRequest": {
+        "type": "object",
+        "required": [
+          "pattern",
+          "is_include",
+          "kind"
+        ],
+        "properties": {
+          "is_include": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DisableVideoTranscoding"
+          },
+          "pattern": {
+            "type": "string"
+          }
+        }
+      },
       "CreateSeriesRequest": {
         "type": "object",
         "required": [
@@ -1401,6 +1532,39 @@
             }
           }
         }
+      },
+      "DisableVideoTranscoding": {
+        "type": "string",
+        "enum": [
+          "qualityLadder",
+          "allTranscoding"
+        ]
+      },
+      "DisableVideoTranscodingGlob": {
+        "type": "object",
+        "required": [
+          "id",
+          "pattern",
+          "isInclude",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/DisableVideoTranscodingGlobId"
+          },
+          "isInclude": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DisableVideoTranscoding"
+          },
+          "pattern": {
+            "type": "string"
+          }
+        }
+      },
+      "DisableVideoTranscodingGlobId": {
+        "type": "string"
       },
       "EditTimelineGroup": {
         "type": "string",
@@ -1934,6 +2098,17 @@
             "items": {
               "$ref": "#/components/schemas/TimelineSegment"
             }
+          }
+        }
+      },
+      "UpdateDisableVideoTranscodingRequest": {
+        "type": "object",
+        "required": [
+          "pattern"
+        ],
+        "properties": {
+          "pattern": {
+            "type": "string"
           }
         }
       },

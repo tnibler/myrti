@@ -36,3 +36,5 @@ impl_id!(TimelineGroupItemId);
 impl_id!(TimelineGroupId);
 impl_id!(TimelineSectionId);
 impl_id!(AssetSeriesId);
+
+impl_id!(DisableVideoTranscodingGlobId);

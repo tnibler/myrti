@@ -174,6 +174,43 @@ export const setAssetIsSeriesSelectionResponse = zod.object({
   seriesId: zod.string(),
 });
 
+export const getDisableVideoTranscodingGlobsResponseItem = zod.object({
+  id: zod.string(),
+  isInclude: zod.boolean(),
+  kind: zod.enum(['qualityLadder', 'allTranscoding']),
+  pattern: zod.string(),
+});
+export const getDisableVideoTranscodingGlobsResponse = zod.array(
+  getDisableVideoTranscodingGlobsResponseItem,
+);
+
+export const createDisableVideoTranscodingGlobBody = zod.object({
+  is_include: zod.boolean(),
+  kind: zod.enum(['qualityLadder', 'allTranscoding']),
+  pattern: zod.string(),
+});
+
+export const createDisableVideoTranscodingGlobResponse = zod.string();
+
+export const deleteDisableVideoTranscodingGlobParams = zod.object({
+  id: zod.string(),
+});
+
+export const updateDisableVideoTranscodingGlobParams = zod.object({
+  id: zod.string(),
+});
+
+export const updateDisableVideoTranscodingGlobBody = zod.object({
+  pattern: zod.string(),
+});
+
+export const updateDisableVideoTranscodingGlobResponse = zod.object({
+  id: zod.string(),
+  isInclude: zod.boolean(),
+  kind: zod.enum(['qualityLadder', 'allTranscoding']),
+  pattern: zod.string(),
+});
+
 export const disableGhiStreamingBody = zod.object({
   fileIds: zod.array(zod.string()),
 });

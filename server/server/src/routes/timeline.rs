@@ -102,7 +102,7 @@ pub struct GetSectionsQuery {
         (status = 200, body=TimelineSectionsResponse)
     ),
 )]
-#[instrument(skip(app_state))]
+#[instrument(level = "debug", skip(app_state))]
 pub async fn get_timeline_sections(
     Query(query): Query<GetSectionsQuery>,
     State(app_state): State<SharedState>,
@@ -232,7 +232,7 @@ pub struct TimelineSegmentsResponse {
         ("id"=String, description="Section id")
     )
 )]
-#[tracing::instrument(fields(request = true), skip(app_state))]
+#[tracing::instrument(level = "debug", fields(request = true), skip(app_state))]
 pub async fn get_timeline_segments(
     Path(section_id): Path<TimelineSectionId>,
     State(app_state): State<SharedState>,
@@ -263,7 +263,7 @@ pub struct GetSectionsInBboxQuery {
         ("bbox" = GetSectionsInBboxQuery, Query,),
     ),
 )]
-#[tracing::instrument(fields(request = true), skip(app_state))]
+#[tracing::instrument(level = "debug", fields(request = true), skip(app_state))]
 pub async fn get_sections_in_geo_bbox(
     Query(query): Query<GetSectionsInBboxQuery>,
     State(app_state): State<SharedState>,
@@ -346,7 +346,7 @@ pub struct GetSegmentsInBboxQuery {
         ("bbox" = GetSegmentsInBboxQuery, Query,),
     ),
 )]
-#[tracing::instrument(fields(request = true), skip(app_state))]
+#[tracing::instrument(level = "debug", fields(request = true), skip(app_state))]
 pub async fn get_segments_in_geo_bbox(
     Path(section_id): Path<String>,
     Query(query): Query<GetSegmentsInBboxQuery>,

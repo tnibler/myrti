@@ -574,11 +574,13 @@ export function createTimeline(opts: TimelineOptions): ITimelineGrid {
           currentMonthHeight += height;
           foundMonth = true;
         } else if (foundMonth && !monthEqual) {
-          scrollY += currentMonthHeight * clampedProgress;
           break;
         } else {
           scrollY += height;
         }
+      }
+      if (foundMonth) {
+        scrollY += currentMonthHeight * clampedProgress;
       }
       scrollbarY = scrollY;
     }

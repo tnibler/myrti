@@ -2,7 +2,8 @@
   "nav": {
     "photos": "Photos",
     "albums": "Albums",
-    "map": "Map"
+    "map": "Map",
+    "settings": "Settings"
   },
   "close": "Close",
   "ok": "Ok",
@@ -21,7 +22,6 @@
   "create_new_album": "Create new album",
   "new_album": "New album",
   "remove_from_album": "Remove from album",
-  "new_album": "New album",
   "hide": "Hide",
   "n_selected": "{{n}} selected",
   "rotate_cw": "Rotate",

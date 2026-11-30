@@ -10,6 +10,8 @@ import type {
   FileId,
   MirrorCorrection,
   TimelineMonthSlice,
+  TimelineSectionsResponse,
+  TimelineSegmentsResponse,
 } from '@api/myrti';
 import { dayjs, type Dayjs } from '@lib/dayjs';
 import { klona } from 'klona/json';
@@ -41,6 +43,8 @@ import type {
   TimelineSection,
   TimelineSegment,
 } from './timeline-types';
+import type { AxiosResponse } from 'axios';
+import { setErrorMap } from 'zod';
 
 export type AssetSeriesRef = { id: AssetSeriesId; assetIds: AssetId[]; selectionIndices: number[] };
 
@@ -143,7 +147,12 @@ type MonthHeight = {
   topInTimeline: number;
 };
 
-export function createTimeline(opts: TimelineOptions): ITimelineGrid {
+export interface TimelineSource {
+  getSections: () => Promise<AxiosResponse<TimelineSectionsResponse>>;
+  getSegmentsInSection: (sectionId: string) => Promise<AxiosResponse<TimelineSegmentsResponse>>;
+};
+
+export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource): ITimelineGrid {
   let adjustScrollTop: ScrollCallback | null = null;
   let isInitialized = false;
   let viewport: Viewport = { width: 0, height: 0, scrollbarHeight: 0 };
@@ -223,7 +232,7 @@ export function createTimeline(opts: TimelineOptions): ITimelineGrid {
   /** maps item key string to index in selection */
   const selectedItems: Map<string, { item: TimelineItem; idx: number }> = new SvelteMap();
   const totalNumAssets: number = $derived(
-    sections.reduce((acc: number, section) => {
+    sectionsPublic.reduce((acc: number, section) => {
       return acc + section.data.numAssets;
     }, 0),
   );
@@ -235,7 +244,7 @@ export function createTimeline(opts: TimelineOptions): ITimelineGrid {
       return inflight;
     } else {
       const insertPromise = (async () => {
-        const r = (await getTimelineSegments(sectionId)).data;
+        const r = (await dataSource.getSegmentsInSection(sectionId)).data;
         return r.segments;
       })();
       inflightSegmentRequests.set(sectionId, insertPromise);
@@ -374,7 +383,7 @@ export function createTimeline(opts: TimelineOptions): ITimelineGrid {
       sections: sectionData,
       monthsSummary,
       initialAssetSection,
-    } = (await getTimelineSections({ initialAssetId: opts.initialAssetId })).data;
+    } = (await dataSource.getSections()).data;
 
     sectionMonthSlices = monthsSummary;
     sections = sectionData.map((section) => {

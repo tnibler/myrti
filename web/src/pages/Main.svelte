@@ -8,7 +8,12 @@
     createTimeline,
   } from '@lib/timeline-grid/timeline.svelte';
   import TimelineGrid from '@lib/timeline-grid/TimelineGrid.svelte';
-  import { appendAssetsToAlbum, createAlbum } from '@api/myrti';
+  import {
+    appendAssetsToAlbum,
+    createAlbum,
+    getTimelineSections,
+    getTimelineSegments,
+  } from '@api/myrti';
   import { setGalleryContext, type GalleryContext } from '@lib/swipey-gallery/context';
   import { MediaQuery } from 'svelte/reactivity';
 
@@ -34,7 +39,10 @@
   const { openedAssetId } = $props();
 
   const timeline: ITimelineGrid = $state(
-    createTimeline({ ...layoutConfig, initialAssetId: openedAssetId }),
+    createTimeline(layoutConfig, {
+      getSections: () => getTimelineSections({ initialAssetId: openedAssetId }),
+      getSegmentsInSection: (sectionId) => getTimelineSegments(sectionId),
+    }),
   );
   const inSelectionMode = $derived(timeline.numAssetsSelected > 0);
   let timelineScrollWrapper: HTMLElement | null = $state(null);

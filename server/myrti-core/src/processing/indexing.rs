@@ -250,8 +250,8 @@ async fn index_file(
             .composite
             .and_then(|comp| match (comp.gps_latitude, comp.gps_longitude) {
                 (Some(lat), Some(lon)) => Some(GpsCoordinates {
-                    lat: (lat * 10e8) as i64,
-                    lon: (lon * 10e8) as i64,
+                    lat: (lat * 1e9) as i64,
+                    lon: (lon * 1e9) as i64,
                 }),
                 _ => None,
             });

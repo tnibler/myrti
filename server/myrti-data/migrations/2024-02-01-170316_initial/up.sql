@@ -37,9 +37,11 @@ CREATE TABLE Asset (
   , is_series_selection INTEGER
     CONSTRAINT opt_cols_series CHECK ((series_id IS NULL) IS (is_series_selection IS NULL) AND is_series_selection IN (0, 1, NULL))
 
-  -- latitude and longitude are stored multipled by 10e8
+  -- latitude and longitude are stored multiplied by 1e9
   , gps_latitude INTEGER
   , gps_longitude INTEGER
+  , gps_lat_float REAL GENERATED ALWAYS AS (CAST(gps_latitude AS REAL) * 1E-9) VIRTUAL
+  , gps_lon_float REAL GENERATED ALWAYS AS (CAST(gps_longitude AS REAL) * 1E-9) VIRTUAL
   -- 0: coordinates from EXIF data, or null if there aren't any
   -- 1: coordinates set by user, can be null if manually cleared
   , gps_source INTEGER NOT NULL

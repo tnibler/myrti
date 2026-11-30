@@ -533,14 +533,9 @@ pub fn get_missing_video_ladders(
 ) -> Result<Vec<(AssetFile, Video, VideoQualityRung)>> {
     let query = diesel::sql_query(
         r#"
-            WITH Rungs(dim_upper, bitrate) AS (VALUES
-                (1080, 3500)
-              , (764, 1800)
-              , (372, 600)
-            )
-            , Ladder(dim_upper, dim_lower, bitrate) AS (
-                SELECT r1.dim_upper, (SELECT COALESCE(MAX(r2.dim_upper), 0) FROM Rungs r2 WHERE r2.dim_upper < r1.dim_upper) AS dim_lower, r1.bitrate
-                FROM Rungs r1
+            WITH Ladder(dim_upper, dim_lower, bitrate) AS (
+                SELECT r1.size AS dim_upper, (SELECT COALESCE(MAX(r2.size), 0) FROM VideoQualityLadder r2 WHERE r2.size < r1.size) AS dim_lower, r1.bitrate
+                FROM VideoQualityLadder r1
             )
             , Vidrep AS (SELECT *, MIN(VideoRepresentation.width, VideoRepresentation.height) AS minor_dim FROM VideoRepresentation)
             , MajorDim AS (SELECT AssetFile.file_id, MAX(AssetFile.width, AssetFile.height) AS minor_dim FROM AssetFile WHERE AssetFile.asset_type = 2)

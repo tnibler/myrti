@@ -266,6 +266,13 @@ diesel::table! {
     }
 }
 
+diesel::table! {
+    VideoQualityLadder (size, bitrate) {
+        size -> Integer,
+        bitrate -> BigInt,
+    }
+}
+
 diesel::joinable!(AlbumItem -> Album (album_id));
 diesel::joinable!(AlbumItem -> Asset (asset_id));
 diesel::joinable!(AlbumThumbnail -> Album (album_id));

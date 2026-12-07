@@ -5,6 +5,7 @@
   import MainLayout from '@lib/MainLayout.svelte';
   import AlbumDetail from './pages/album-detail/AlbumDetail.svelte';
   import WorldMap from './pages/WorldMap.svelte';
+  import Settings from './pages/settings/Settings.svelte';
 </script>
 
 {#if resolve($path, '/') || resolve($path, '/timeline/:id')}
@@ -21,4 +22,6 @@
     <WorldMap openedAssetId={$params['id'] ?? null} />
   {/snippet}
   <MainLayout content={worldMap} showAppBarOverride={false} activeSideBarEntry="map" />
+{:else if resolve($path, '/settings')}
+  <Settings />
 {/if}

@@ -3,7 +3,7 @@
 </script>
 
 <script lang="ts">
-  import { BookImage, Images, Map } from '@lucide/svelte';
+  import { BookImage, Images, Map, Settings } from '@lucide/svelte';
   import SidebarItem from './SidebarItem.svelte';
   import { intl } from '@lib/i18next';
 
@@ -69,29 +69,38 @@
 
 <aside
   id="default-sidebar"
-  class="fixed sm:relative flex flex-col top-0 left-0 z-10 w-64 h-full bg-white shadow-xl sm:shadow-none transition-transform duration-300 ease-in-out
+  class="fixed sm:relative flex flex-col justify-between top-0 left-0 z-10 w-64 h-full py-4
+  bg-white shadow-xl sm:shadow-none transition-transform duration-300 ease-in-out
     {isOpen ? 'translate-x-0' : '-translate-x-full sm:translate-x-0'}"
   aria-label="Sidebar"
   ontouchstart={onTouchStart}
   ontouchmove={onTouchMove}
   ontouchend={handleTouchEnd}
 >
-  <div class="h-16 flex items-center px-4 sm:hidden">
-    <button class="text-gray-500 ml-auto" onclick={() => (isOpen = false)}>✕</button>
-  </div>
-  <a href="/" draggable="false"
-    ><SidebarItem title={intl('nav.photos')} isActive={activeEntry === 'timeline'}>
-      <Images />
-    </SidebarItem>
-  </a>
-  <a href="/albums" draggable="false">
-    <SidebarItem title={intl('nav.albums')} isActive={activeEntry === 'albums'}>
-      <BookImage />
-    </SidebarItem>
-  </a>
-  <a href="/map" draggable="false">
-    <SidebarItem title={intl('nav.map')} isActive={activeEntry === 'map'}>
-      <Map />
+  <ul class="w-full flex flex-col">
+    <div class="h-16 flex items-center px-4 sm:hidden">
+      <button class="text-gray-500 ml-auto" onclick={() => (isOpen = false)}>✕</button>
+    </div>
+    <a href="/" draggable="false"
+      ><SidebarItem title={intl('nav.photos')} isActive={activeEntry === 'timeline'}>
+        <Images />
+      </SidebarItem>
+    </a>
+    <a href="/albums" draggable="false">
+      <SidebarItem title={intl('nav.albums')} isActive={activeEntry === 'albums'}>
+        <BookImage />
+      </SidebarItem>
+    </a>
+    <a href="/map" draggable="false">
+      <SidebarItem title={intl('nav.map')} isActive={activeEntry === 'map'}>
+        <Map />
+      </SidebarItem>
+    </a>
+  </ul>
+
+  <a href="/settings" draggable="false">
+    <SidebarItem title={intl('nav.settings')} isActive={false}>
+      <Settings />
     </SidebarItem>
   </a>
 </aside>

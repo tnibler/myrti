@@ -6,7 +6,7 @@ import * as R from 'remeda';
 import type { AssetId, AssetSeriesId, AssetWithSpe } from '@api/myrti';
 import dayjs from 'dayjs';
 
-type Box = { top: number; left: number; width: number; height: number };
+type Box = { top: number; left: number; width: number; height: number; };
 
 export function layoutSegments(
   segments: TimelineSegment[],
@@ -167,7 +167,7 @@ export function layoutSegments(
       R.flatMap((segment) => R.zip(segment.boxes, segment.segment.items)),
       R.map(([box, item]) => {
         if (item.itemType === 'asset') {
-          const gridItem: TimelineGridItem & { type: 'asset' } = {
+          const gridItem: TimelineGridItem & { type: 'asset'; } = {
             type: 'asset',
             top: box.top,
             left: box.left,
@@ -181,7 +181,7 @@ export function layoutSegments(
         } else {
           const series = getAssetSeries(item.seriesId);
           const coverAssetId = series.assetIds[item.coverIndex];
-          const gridItem: TimelineGridItem & { type: 'photoStack' } = {
+          const gridItem: TimelineGridItem & { type: 'photoStack'; } = {
             type: 'photoStack',
             top: box.top,
             left: box.left,
@@ -198,7 +198,7 @@ export function layoutSegments(
       }),
     );
 
-    const locale = 'de';
+    const locale = 'en-GB';
     const dateFmtYear = new Intl.DateTimeFormat(locale, {
       year: 'numeric',
       month: 'long',
@@ -224,6 +224,7 @@ export function layoutSegments(
         gridHeight,
         fullHeight: gridHeight,
         sortDate: dayjs(segments[0].segment.sortDate),
+        isVisible: true,
       });
     } else if (segments.length === 1 && segments[0].segment.type === 'group') {
       // segment with only 1 group gets a big title
@@ -254,6 +255,7 @@ export function layoutSegments(
             height: gridHeight,
           },
         ],
+        isVisible: true,
       });
     } else {
       const firstSegment = segments[0].segment;
@@ -314,6 +316,7 @@ export function layoutSegments(
           }),
           R.filter(R.isNonNull),
         ),
+        isVisible: true,
       });
     }
   }

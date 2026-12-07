@@ -12,17 +12,27 @@
   import { onDestroy, onMount } from 'svelte';
   import * as R from 'remeda';
   import { imageQueue } from './image-fetch-queue';
+  import type { AssetId } from '@api/myrti';
+  import { dayjs } from '@lib/dayjs';
 
   type TimelineGridProps = {
     timeline: ITimelineGrid;
     scrollWrapper: HTMLElement;
     openedAssetId: string | null;
+    urlForAsset: (id: AssetId) => string;
+    closeGallery: () => void;
   };
 
   let viewport = $state({ width: 0, height: 0, scrollbarHeight: 0 });
   let gallery: Gallery;
 
-  let { timeline, scrollWrapper = $bindable(), openedAssetId }: TimelineGridProps = $props();
+  let {
+    timeline,
+    scrollWrapper = $bindable(),
+    openedAssetId,
+    urlForAsset,
+    closeGallery,
+  }: TimelineGridProps = $props();
   let gridItemTransitionClass: string = $state('');
   let gridAnimationsEnabled = false;
   let animationsDisabledToStart = true;
@@ -205,11 +215,11 @@
     didMoveScrollToCurrentGalleryAsset = false;
     useOpenTransition = true;
     if (item.itemType === 'asset') {
-      $path = `/timeline/${item.assetId}`;
+      $path = urlForAsset(item.assetId);
     } else {
       const series = timeline.getAssetSeries(item.seriesId);
       const id = series.assetIds[item.coverIndex];
-      $path = `/timeline/${id}`;
+      $path = urlForAsset(id);
     }
   }
 
@@ -223,11 +233,11 @@
     }
 
     if (toSlide.slideType === 'singleAsset') {
-      $path = `/timeline/${toSlide.assetId}`;
+      $path = urlForAsset(toSlide.assetId);
     } else {
       const series = timeline.getAssetSeries(toSlide.assetSeriesId);
       const id = series.assetIds[toSlide.coverIndex];
-      $path = `/timeline/${id}`;
+      $path = urlForAsset(id);
     }
   }
 
@@ -270,9 +280,8 @@
   const visibleSections: (TimelineSection & { blocks: TimelineBlock[]; sectionIdx: number })[] =
     $derived.by(() => {
       const ret: (TimelineSection & { blocks: TimelineBlock[]; sectionIdx: number })[] = [];
-      for (const sectionIdx of timeline.visibleSections) {
-        const section = timeline.sections[sectionIdx];
-        if (section.segments !== null && section.blocks !== null) {
+      for (const [sectionIdx, section] of timeline.sections.entries()) {
+        if (section.segments !== null && section.blocks !== null && section.isVisible) {
           ret.push({ sectionIdx, ...section });
         }
       }
@@ -340,11 +349,8 @@
   let createGroupInput = $state(null);
   let isUserScroll = true;
   let scrollTop = $state(0);
-  function onScroll() {
-    if (isUserScroll) {
-      wantToScrollTo = null;
-    }
-    timeline.onScrollChange(scrollWrapper.scrollTop);
+  function onScroll(e) {
+    timeline.onScrollChange(scrollWrapper.scrollTop, isUserScroll);
     scrollTop = scrollWrapper.scrollTop;
   }
 
@@ -384,7 +390,7 @@
         // breaks when group input is lower and height changes during scrolling
         const el: HTMLElement = createGroupInput;
         setTimeout(() => {
-          const promise = el.scrollIntoView({ behavior: 'smooth' });
+          const promise: any = el.scrollIntoView({ behavior: 'smooth' });
           if (promise instanceof Promise) {
             // very new browser feature
             promise.then(({ interrupted: _ }) => {
@@ -411,42 +417,51 @@
     };
   });
 
-  const observer = new ResizeObserver((entries) => {
-    const changedSections = new Map();
-    for (const entry of entries) {
-      const blockIdx = Number(entry.target.dataset.block);
-      const sectionIdx = Number(entry.target.dataset.section);
-      const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
-      if (height > 0) {
-        changedSections.getOrInsert(sectionIdx, []).push([blockIdx, height]);
-      }
-    }
-    for (const [sectionIdx, blockHeights] of changedSections.entries()) {
-      timeline.setActualBlockHeight(sectionIdx, blockHeights);
+  $effect(() => {
+    if (timeline.scrollToPos !== null) {
+      scrollToProgrammatic(timeline.scrollToPos);
     }
   });
 
+  function makeResizeObserver(generation: number): ResizeObserver {
+    return new ResizeObserver((entries) => {
+      const changedSections = new Map();
+      for (const entry of entries) {
+        const blockIdx = Number(entry.target.dataset.block);
+        const sectionIdx = Number(entry.target.dataset.section);
+        const height = entry.borderBoxSize?.[0]?.blockSize;
+        if (height > 0) {
+          changedSections.getOrInsert(sectionIdx, []).push([blockIdx, height]);
+        }
+      }
+      for (const [sectionIdx, heights] of changedSections.entries()) {
+        timeline.setActualBlockHeight({ generation, sectionIdx, heights });
+      }
+    });
+  }
+  let observer = makeResizeObserver(timeline.generation);
+
+  const resizeObserveEls: Set<HTMLElement> = new Set();
   function registerBlockResize(node: HTMLElement) {
-    observer.observe(node);
+    resizeObserveEls.add(node);
+    const obs = observer;
+    obs.observe(node);
     return () => {
-      observer.unobserve(node);
+      resizeObserveEls.delete(node);
+      obs.unobserve(node);
     };
   }
 
-  /** Point in time user clicked/scrubbed to in the scrollbar. Actual scrollY position might not be known, so save user intent and adjust when everything is laid out */
-  let wantToScrollTo = $state(null);
+  let reportedInitialScrollGeneration: number | undefined = undefined;
   $effect(() => {
-    if (wantToScrollTo !== null && !isDragging) {
-      const month = timeline.monthHeights.find(
-        (m) =>
-          m.year === wantToScrollTo.month.year &&
-          m.month === wantToScrollTo.month.month &&
-          m.sectionIdx == wantToScrollTo.month.sectionIdx,
-      );
-      const progressInMonth = wantToScrollTo.progressInMonth;
-      const scrollToY = month.topInTimeline + progressInMonth * month.heightInTimeline;
-
-      scrollToProgrammatic(scrollToY);
+    if (scrollWrapper && reportedInitialScrollGeneration !== timeline.generation) {
+      timeline.onSectionIntersectChanged(scrollWrapper.scrollTop);
+      reportedInitialScrollGeneration = timeline.generation;
+    }
+    observer.disconnect();
+    observer = makeResizeObserver(timeline.generation);
+    for (const node of resizeObserveEls) {
+      observer.observe(node);
     }
   });
 
@@ -474,12 +489,15 @@
           .month(month.month - 1)
           .format('MMM. YYYY');
       }
-      if (!isDragging && e.type === 'mousedown') {
-        isDragging = true;
-      }
+    }
+    if (!isDragging && e.type === 'mousedown') {
+      isDragging = true;
     }
     if (!isDragging) {
       return;
+    }
+    if (isDragging && e.type === 'mouseup') {
+      isDragging = false;
     }
 
     if (!month) {
@@ -494,16 +512,7 @@
     }
     const progressInMonth = (relativeY - scrollbarMonth.top) / scrollbarMonth.height;
 
-    if (isDragging) {
-      const scrollToY = month.topInTimeline + progressInMonth * month.heightInTimeline;
-      scrollToProgrammatic(scrollToY);
-      wantToScrollTo = null;
-
-      if (e.type === 'mouseup') {
-        wantToScrollTo = { month, progressInMonth };
-        isDragging = false;
-      }
-    }
+    timeline.onScrub({ ...month, progressInMonth });
   }
 </script>
 
@@ -521,12 +530,12 @@
       bind:clientWidth={viewport.width}
       style:height={timeline.timelineHeight + 'px'}
     >
-      <!-- eslint-disable-next-line svelte/require-each-key -->
-      {#each visibleSections as section (section.sectionIdx)}
-        <div class="w-full absolute" style:top="{timeline.sectionTops[section.sectionIdx]}px">
-          <!-- eslint-disable-next-line svelte/require-each-key -->
-          {#each section.blocks as block, blockIdx (block.sortDate)}
-            {@const blockTop = block.top + timeline.sectionTops[section.sectionIdx]}
+      {#each visibleSections as section (section.data.id)}
+        <div
+          class="w-full absolute box-border"
+          style:top="{timeline.sectionTops[section.sectionIdx]}px"
+        >
+          {#each section.blocks as block, blockIdx (`${block.sortDate.unix()}-${block.sortDate.millisecond()}`)}
             {@const gridTop =
               block.top +
               timeline.sectionTops[section.sectionIdx] +
@@ -541,8 +550,6 @@
               {#if block.blockType === 'default'}
                 {@const segmentMargin = timeline.options.segmentMargin}
                 {#if block.titleMajor !== null}
-                  <!-- NOTE: padding, not margins so clientHeight measures the correct thing
-                -->
                   <h2
                     {@attach registerAction}
                     class="text-3xl pt-2 pb-1"
@@ -578,8 +585,11 @@
                 />
               {/if}
 
-              <div style="height: {block.gridHeight}px;" class="w-full relative contain-layout">
-                {#if block.blockType === 'createGroup' || (gridTop < scrollTop + viewport.height + 400 && scrollTop - 400 < gridTop + block.fullHeight)}
+              <div
+                style="height: {block.gridHeight}px; max-height: {block.gridHeight}px;"
+                class="w-full relative box-border"
+              >
+                {#if block.blockType === 'createGroup' || block.isVisible}
                   {#if timeline.state === 'creatingTimelineGroup'}
                     {#each block.groupClickAreas as area (area.groupId)}
                       <button
@@ -646,7 +656,7 @@
         </div>
       {/each}
     </section>
-    {#each timeline.sections as section, idx}
+    {#each timeline.sections as section, idx (section.data.id)}
       <div
         {@attach registerIntersectObserver}
         id="section-{idx}"
@@ -718,9 +728,7 @@
   }}
   {scrollWrapper}
   {restoreScrollOnClose}
-  closeGallery={() => {
-    $path = '/';
-  }}
+  {closeGallery}
 />
 
 <style>

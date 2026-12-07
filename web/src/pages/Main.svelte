@@ -16,6 +16,7 @@
   } from '@api/myrti';
   import { setGalleryContext, type GalleryContext } from '@lib/swipey-gallery/context';
   import { MediaQuery } from 'svelte/reactivity';
+    import { path } from 'elegua';
 
   const smallScreen = new MediaQuery('max-width: 639px');
   const layoutConfig: TimelineOptions = $derived(
@@ -109,7 +110,13 @@
       </div>
     </div>
     <div class="w-full flex-1 min-h-0">
-      <TimelineGrid {timeline} {openedAssetId} bind:scrollWrapper={timelineScrollWrapper} />
+      <TimelineGrid
+        {timeline}
+        {openedAssetId}
+        bind:scrollWrapper={timelineScrollWrapper}
+        urlForAsset={(id) => `/timeline/${id}`}
+        closeGallery={() => { $path = '/'; }}
+      />
     </div>
   </div>
 {/snippet}

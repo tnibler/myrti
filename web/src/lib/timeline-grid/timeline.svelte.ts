@@ -7,13 +7,11 @@ import type {
   TimelineItem as ApiTimelineItem,
   AssetSeriesId,
   TimelineGroupId,
-  FileId,
   MirrorCorrection,
-  TimelineMonthSlice,
   TimelineSectionsResponse,
   TimelineSegmentsResponse,
 } from '@api/myrti';
-import { dayjs, type Dayjs } from '@lib/dayjs';
+import { dayjs } from '@lib/dayjs';
 import { klona } from 'klona/json';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { layoutSegments } from './layout';
@@ -21,8 +19,6 @@ import * as R from 'remeda';
 import {
   createSeries,
   createTimelineGroup,
-  getTimelineSections,
-  getTimelineSegments,
   setAssetsHidden,
   setAssetIsSeriesSelection,
   editTimelineGroup,
@@ -31,22 +27,19 @@ import {
 import {
   createSeriesResponse,
   createTimelineGroupResponse,
-  getTimelineSectionsResponse,
-  getTimelineSegmentsResponse,
 } from '../../api/myrti.zod';
 import type {
   AddToGroupClickArea,
   ScrollbarMonth,
   TimelineBlock,
-  TimelineGridItem,
   TimelineItem,
   TimelineSection,
   TimelineSegment,
 } from './timeline-types';
-import type { AxiosResponse } from 'axios';
-import { setErrorMap } from 'zod';
+import { CanceledError, type AxiosRequestConfig, type AxiosResponse } from 'axios';
+import { untrack } from 'svelte';
 
-export type AssetSeriesRef = { id: AssetSeriesId; assetIds: AssetId[]; selectionIndices: number[] };
+export type AssetSeriesRef = { id: AssetSeriesId; assetIds: AssetId[]; selectionIndices: number[]; };
 
 /** Backlink from TimelineItem to its segment/section */
 export type PositionInTimeline = {
@@ -55,13 +48,14 @@ export type PositionInTimeline = {
   itemIndex: number;
 };
 
-export type Viewport = { width: number; height: number; scrollbarHeight: number };
+export type Viewport = { width: number; height: number; scrollbarHeight: number; };
 
 export interface ITimelineGrid {
   readonly state: 'justLooking' | 'creatingTimelineGroup';
   readonly totalNumAssets: number;
   readonly sections: TimelineSection[];
-  readonly visibleSections: number[];
+  readonly sectionTops: number[];
+  readonly sectionHeights: number[];
 
   readonly options: TimelineOptions;
   readonly addToGroupClickAreas: AddToGroupClickArea[];
@@ -76,9 +70,9 @@ export interface ITimelineGrid {
   initialize: (viewport: Viewport) => Promise<void>;
   resize: (viewport: Viewport, scrollTop: number) => void;
   set setAnimationsEnabled(v: ((enabled: boolean) => Promise<void>) | null);
-  onScrollChange: (top: number) => void;
-  getGridItemTop: (item: TimelineItem) => Promise<{ top: number; height: number } | null>;
-  setActualBlockHeight: (sectionIdx: number, heights: number[][]) => void;
+  onScrollChange: (top: number, isUserScroll: boolean) => void;
+  getGridItemTop: (item: TimelineItem) => Promise<{ top: number; height: number; } | null>;
+  setActualBlockHeight: (params: { sectionIdx: number, heights: number[][]; generation: number; }) => void;
   getNextItemPosition: (
     pos: PositionInTimeline,
     dir: 'left' | 'right',
@@ -109,6 +103,9 @@ export interface ITimelineGrid {
   getAsset: (id: AssetId) => AssetWithSpe;
   getAssetSeries: (id: AssetSeriesId) => AssetSeriesRef;
   readonly scrollbarMonths: ScrollbarMonth[];
+  reload: (dataSource: TimelineSource) => Promise<void>;
+  readonly scrollToPos: number | null;
+  readonly generation: number;
 }
 
 export type TimelineOptions = {
@@ -120,15 +117,15 @@ export type TimelineOptions = {
 };
 
 type TimelineState =
-  | { state: 'justLooking' }
+  | { state: 'justLooking'; }
   | {
-      state: 'creatingTimelineGroup';
-      sectionIndex: number;
-      segmentIndex: number;
-      itemsInGroup: TimelineItem[];
-      groupSortDate: string;
-      previousSections: TimelineSection[];
-    };
+    state: 'creatingTimelineGroup';
+    sectionIndex: number;
+    segmentIndex: number;
+    itemsInGroup: TimelineItem[];
+    groupSortDate: string;
+    previousSections: TimelineSection[];
+  };
 
 type ScrollCallback = (params: {
   what: 'scrollBy' | 'scrollTo';
@@ -136,31 +133,83 @@ type ScrollCallback = (params: {
   behavior: 'smooth' | 'instant';
 }) => void;
 
-type MonthHeight = {
+export type ScrollTarget = {
+  kind: 'item',
+  key: string;
+  top: number;
+} | {
+  kind: 'time';
   sectionIdx: number;
   year: number;
-  /** 1 based index */
   month: number;
-  heightInScrollbar: number;
-  topInScrollbar: number;
-  heightInTimeline: number;
-  topInTimeline: number;
+  progressInMonth: number;
 };
 
 export interface TimelineSource {
-  getSections: () => Promise<AxiosResponse<TimelineSectionsResponse>>;
-  getSegmentsInSection: (sectionId: string) => Promise<AxiosResponse<TimelineSegmentsResponse>>;
+  getSections: (opts: AxiosRequestConfig | undefined) => Promise<AxiosResponse<TimelineSectionsResponse>>;
+  getSegmentsInSection: (sectionId: string, opts?: AxiosRequestConfig | undefined) => Promise<AxiosResponse<TimelineSegmentsResponse>>;
 };
 
+// TODO: replace all sectionIdx with sectionId I think
 export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource): ITimelineGrid {
   let adjustScrollTop: ScrollCallback | null = null;
   let isInitialized = false;
-  let viewport: Viewport = { width: 0, height: 0, scrollbarHeight: 0 };
+  let viewport: Viewport = $state({ width: 0, height: 0, scrollbarHeight: 0 });
   let state: TimelineState = $state({ state: 'justLooking' } as TimelineState);
   let previousSections: TimelineSection[] = [];
 
+  let statePublic: {
+    sections: TimelineSection[];
+    generation: number;
+    scrollToTarget: ScrollTarget | null;
+    forceVisibleItems: Set<string> | null;
+  } = $state({ sections: [], generation: 0, scrollToTarget: null, forceVisibleItems: null });
+
+  const scrollToPos: number | null = $derived.by(() => {
+    const target = statePublic.scrollToTarget;
+    if (!target) { return null; }
+    else if (target.kind === 'time') {
+      const month = monthHeights.find(
+        (m) =>
+          m.year === target.year &&
+          m.month === target.month &&
+          m.sectionIdx === target.sectionIdx,
+      );
+      if (month) {
+        return month.top + target.progressInMonth * month.height;
+      }
+    } else if (target.kind === 'item') {
+      const secTops = R.pipe(
+        statePublic.sections,
+        R.map((s) => s.heightEstimate),
+        R.dropLast(1),
+        R.reduce(
+          (acc: number[], height) => {
+            acc.push(acc[acc.length - 1] + height);
+            return acc;
+          },
+          [0],
+        ),
+      );
+      for (const [i, s] of statePublic.sections.entries()) {
+        if (!s.blocks) { continue; }
+        let blockTop = secTops[i];
+        for (const block of s.blocks) {
+          const gridTop = blockTop + block.fullHeight - block.gridHeight;
+          for (const gridItem of block.gridItems) {
+            if (gridItem.key === target.key) {
+              return gridTop + gridItem.top - target.top;
+            }
+          }
+          blockTop += block.fullHeight;
+        }
+      }
+    }
+    return null;
+  });
+
   const assetsById = (() => {
-    const obj: { [id: AssetId]: AssetWithSpe } = $state({});
+    const obj: { [id: AssetId]: AssetWithSpe; } = $state({});
     return {
       get: (id: AssetId): AssetWithSpe => {
         return obj[id];
@@ -172,7 +221,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
   })();
 
   const assetSeriesById = (() => {
-    const obj: { [id: AssetSeriesId]: AssetSeriesRef } = $state({});
+    const obj: { [id: AssetSeriesId]: AssetSeriesRef; } = $state({});
     return {
       get: (id: AssetSeriesId): AssetSeriesRef => {
         return obj[id];
@@ -184,55 +233,23 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
   })();
 
   let sections: TimelineSection[] = [];
-  let sectionsPublic: TimelineSection[] = $state([]);
 
-  const sectionHeights: number[] = $derived(
-    R.pipe(
-      sectionsPublic,
-      R.map((s) => s.heightEstimate),
-      // R.map((s) =>
-      //   s.blocks !== null ? R.sum(s.blocks.map((bl) => bl.fullHeight)) : s.heightEstimate,
-      // ),
-    ),
-  );
-  const sectionTops: number[] = $derived(
-    R.pipe(
-      sectionHeights,
-      R.dropLast(1),
-      R.reduce(
-        (acc: number[], height) => {
-          acc.push(acc[acc.length - 1] + height);
-          return acc;
-        },
-        [0],
-      ),
-    ),
-  );
-
-  const timelineHeight: number = $derived(R.sum(sectionHeights));
   const addToGroupClickAreas: AddToGroupClickArea[] = $derived(
     state.state === 'creatingTimelineGroup'
       ? R.pipe(
-          sections,
-          R.flatMap((s) => s.segments ?? []),
-          R.filter((seg) => seg.type === 'group'),
-          R.map((seg) => seg.clickArea),
-          R.filter((area) => area !== null),
-        )
+        sections,
+        R.flatMap((s) => s.segments ?? []),
+        R.filter((seg) => seg.type === 'group'),
+        R.map((seg) => seg.clickArea),
+        R.filter((area) => area !== null),
+      )
       : [],
-  );
-  let sectionsInView: number[] = $state([]);
-  // createView segment always has to be visible so we can scroll to it
-  const visibleSections = $derived(
-    R.unique(
-      sectionsInView.concat(state.state === 'creatingTimelineGroup' ? [state.sectionIndex] : []),
-    ),
   );
   let setAnimationsEnabled: ((enabled: boolean) => Promise<void>) | null = null;
   /** maps item key string to index in selection */
-  const selectedItems: Map<string, { item: TimelineItem; idx: number }> = new SvelteMap();
+  const selectedItems: Map<string, { item: TimelineItem; idx: number; }> = new SvelteMap();
   const totalNumAssets: number = $derived(
-    sectionsPublic.reduce((acc: number, section) => {
+    statePublic.sections.reduce((acc: number, section) => {
       return acc + section.data.numAssets;
     }, 0),
   );
@@ -261,13 +278,17 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     }
     isInitialized = true;
     viewport = { ...vp };
-    await loadSectionPlaceholders();
+    await reload(dataSource);
   }
 
-  let sectionMonthSlices: TimelineMonthSlice[][] = [];
-  let scrollbarMonths: ScrollbarMonth[] = $state([]);
-  let scrollbarMonthHeights: { year: number; month: number; height: number; sectionIdx: number }[] =
-    [];
+  const monthHeights: MonthSliceHeight[] = $derived(computeMonthHeights(statePublic.sections, viewport, opts));
+  // Scrollbar markers don't change as layouts are measured and adjusted, they're only recomputed on a full reload.
+  const scrollbarMonthHeights: MonthSliceHeight[] = $derived.by(() => {
+    statePublic.generation;
+    const mh = untrack(() => monthHeights);
+    return computeScrollbarMonthHeights(mh, viewport);
+  });
+  const scrollbarMonths: ScrollbarMonth[] = $derived(computeScrollbarMonthMarkers(scrollbarMonthHeights, viewport));
   let scrollbarY = $state(0);
   let scrollbarYMax = $derived(
     R.pipe(
@@ -277,207 +298,6 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     ),
   );
 
-  function computeScrollbarMonths() {
-    const rawHeightsBySection = sectionMonthSlices.flatMap((sectionMonths, sectionIdx) => {
-      return sectionMonths.flatMap(({ year, month, totalNormalizedWidth }) => {
-        let height;
-        if (sectionsPublic[sectionIdx].blocks) {
-          height = R.pipe(
-            sectionsPublic[sectionIdx].blocks,
-            R.filter((block) => {
-              return block.sortDate.year() === year && block.sortDate.month() + 1 === month;
-            }),
-            R.map((block) => block.fullHeight),
-            R.sum(),
-          );
-        } else {
-          height = Math.max(
-            opts.targetRowHeight,
-            estimateHeight(totalNormalizedWidth, viewport.width, opts.targetRowHeight),
-          );
-        }
-
-        return {
-          sectionIdx,
-          month,
-          year,
-          height,
-        };
-      });
-    });
-
-    let totalRawHeight = 0;
-    const totalMonthHeights = new Map<string, number>();
-    for (const m of rawHeightsBySection) {
-      const key = `${m.year}-${m.month}`;
-      totalMonthHeights.set(key, totalMonthHeights.getOrInsert(key, 0) + m.height);
-      totalRawHeight += m.height;
-    }
-    const monthScaling = new Map<string, number>();
-
-    const compressThresh = (3 / totalMonthHeights.size) * totalRawHeight;
-    for (const [key, height] of totalMonthHeights.entries()) {
-      const scaled =
-        height > compressThresh ? compressThresh * (1 + Math.log(height / compressThresh)) : height;
-      const scale = height > 0.0 ? scaled / height : 1.0;
-      monthScaling.set(key, scale);
-    }
-
-    for (const m of rawHeightsBySection) {
-      const key = `${m.year}-${m.month}`;
-      const scale = monthScaling.get(key);
-      // const scale = 1;
-      m.height = scale * m.height;
-    }
-
-    {
-      const totalHeight = R.pipe(
-        rawHeightsBySection,
-        R.map((m) => m.height),
-        R.sum(),
-      );
-      for (const m of rawHeightsBySection) {
-        m.height = (m.height / totalHeight) * viewport.scrollbarHeight;
-      }
-    }
-    scrollbarMonthHeights = rawHeightsBySection;
-
-    let cumulHeight = 0;
-    const monthMarkers: ScrollbarMonth[] = [];
-    let lastMarkerTop = 0;
-    for (const { sectionIdx, year, month, height } of scrollbarMonthHeights) {
-      const showYear =
-        monthMarkers.length === 0 || year !== monthMarkers[monthMarkers.length - 1].year;
-      const showMonth =
-        monthMarkers.length === 0 ||
-        (month !== monthMarkers[monthMarkers.length - 1].month && cumulHeight - lastMarkerTop > 8);
-      if (showMonth) {
-        lastMarkerTop = cumulHeight;
-      }
-      monthMarkers.push({
-        sectionIdx,
-        year,
-        month,
-        height,
-        showYear,
-        showMonth,
-        top: cumulHeight,
-      });
-      cumulHeight += height;
-    }
-    const yearMarkers = monthMarkers.filter((month) => month.showYear);
-    const yearStarts = yearMarkers.map((m) => m.top);
-    const keepYears = selectYearLabels(yearStarts, 10);
-    for (const [i, marker] of yearMarkers.entries()) {
-      marker.showYear = keepYears.has(i);
-    }
-    for (const m of monthMarkers) {
-      m.height = (m.height / cumulHeight) * viewport.scrollbarHeight;
-      m.top = (m.top / cumulHeight) * viewport.scrollbarHeight;
-    }
-    scrollbarMonths = monthMarkers;
-  }
-
-  async function loadSectionPlaceholders() {
-    const {
-      sections: sectionData,
-      monthsSummary,
-      initialAssetSection,
-    } = (await dataSource.getSections()).data;
-
-    sectionMonthSlices = monthsSummary;
-    sections = sectionData.map((section) => {
-      return {
-        data: section,
-        heightEstimate: estimateHeight(
-          section.totalNormalizedWidth,
-          viewport.width,
-          opts.targetRowHeight,
-        ),
-        segments: null,
-        startDate: dayjs.utc(section.startDate),
-        endDate: dayjs.utc(section.endDate),
-        blocks: null,
-      };
-    });
-    if (initialAssetSection) {
-      const sectionIdx = sections.findIndex((s) => s.data.id === initialAssetSection.sectionId);
-      if (sectionIdx >= 0) {
-        populateSection(sectionIdx, initialAssetSection.segments);
-        layoutSection(sectionIdx);
-      }
-    }
-    sectionsPublic = sections;
-    computeScrollbarMonths();
-  }
-
-  const monthHeights: MonthHeight[] = $derived.by(() => {
-    const months: MonthHeight[] = [];
-    const pushOrAdd = (m: MonthHeight) => {
-      if (months.length > 0) {
-        const last = months[months.length - 1];
-        if (last.sectionIdx === m.sectionIdx && last.year === m.year && last.month === m.month) {
-          last.heightInTimeline += m.heightInTimeline;
-          return;
-        }
-      }
-      months.push(m);
-    };
-    for (let sectionIdx = 0; sectionIdx < sectionsPublic.length; sectionIdx += 1) {
-      const section = sectionsPublic[sectionIdx];
-      // restart/anchor the cumulative height sum at each section since section starts are the only y positions
-      // we always know. Month heights within a section are guessed and can be fixed when they're actually loaded,
-      // but for that we need to actually jump to the correct section.
-      // FIXME: summed month height estimates could become taller than the section and estimated y might jump to the wrong section which might not contain the target month anymore.
-      // summed heights must always == total section height, and keeping separate section + month heights doesn't make sense
-      let top = sectionTops[sectionIdx];
-      if (section.blocks !== null) {
-        for (const block of section.blocks) {
-          const date = block.sortDate.tz('utc');
-          pushOrAdd({
-            sectionIdx,
-            year: date.year(),
-            month: date.month() + 1, // dayjs months are 0 indexed
-            heightInTimeline: block.fullHeight,
-            topInTimeline: top,
-            heightInScrollbar: 0,
-            topInScrollbar: 0,
-          });
-          top += block.fullHeight;
-        }
-      } else {
-        for (const { year, month, totalNormalizedWidth } of sectionMonthSlices[sectionIdx]) {
-          const height = Math.max(
-            opts.targetRowHeight,
-            estimateHeight(totalNormalizedWidth, viewport.width, opts.targetRowHeight),
-          );
-          pushOrAdd({
-            sectionIdx,
-            year,
-            month,
-            heightInTimeline: height,
-            topInTimeline: top,
-            heightInScrollbar: 0,
-            topInScrollbar: 0,
-          });
-          top += height;
-        }
-      }
-    }
-
-    console.assert(months.length === scrollbarMonths.length);
-    let scrollBarTop = 0;
-    for (let i = 0; i < months.length; i++) {
-      const m = months[i];
-      const sm = scrollbarMonths[i];
-      console.assert(m.year === sm.year && m.month === sm.month);
-      m.topInScrollbar = scrollBarTop;
-      m.heightInScrollbar = sm.height;
-      scrollBarTop += sm.height;
-    }
-    return months;
-  });
-
   function resize(newViewport: Viewport, scrollTop: number) {
     if (viewport === newViewport) {
       return;
@@ -485,7 +305,6 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     const forceRelayout = viewport.width !== newViewport.width;
     viewport = { ...newViewport };
     onSectionIntersectChanged(scrollTop, forceRelayout);
-    computeScrollbarMonths();
   }
 
   async function onSectionIntersectChanged(scrollTop: number, forceRelayout: boolean = false) {
@@ -493,16 +312,13 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     const loadWithinMargin = 3000;
     let firstLoadedSection = null;
     let lastLoadedSection = null;
-    const visible: number[] = [];
+    const tops = sectionTops(sections);
     for (let i = 0; i < sections.length; i += 1) {
-      const sectionTop = sectionTops[i];
-      const sectionHeight = sectionHeights[i];
-      const isVisible =
+      const sectionTop = tops[i];
+      const sectionHeight = sections[i].heightEstimate;
+      sections[i].isVisible =
         sectionTop <= scrollTop + viewport.height + renderWithinMargin &&
         scrollTop - renderWithinMargin <= sectionTop + sectionHeight;
-      if (isVisible) {
-        visible.push(i);
-      }
 
       const isLoaded =
         sectionTop <= scrollTop + viewport.height + loadWithinMargin &&
@@ -514,18 +330,17 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
         lastLoadedSection = i;
       }
     }
-    if (visible.length === 0 || firstLoadedSection === null || lastLoadedSection === null) {
+    if (firstLoadedSection === null || lastLoadedSection === null) {
       return;
     }
+    statePublic.sections = sections;
 
     const sectionLoads = [];
     for (let i = firstLoadedSection; i <= lastLoadedSection; i += 1) {
-      if (sections[i].blocks === null) {
+      if (sections[i].segments === null) {
         sectionLoads.push(loadSection(i));
-        sections[i].isLoading = true;
       }
     }
-    sectionsPublic = sections;
     if (sectionLoads.length > 0 || forceRelayout) {
       const now = Date.now();
       lastScrollTime = now;
@@ -544,28 +359,31 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
           layoutSection(i);
         } else if (forceRelayout) {
           sections[i].blocks = null;
+          layoutSection(i);
         }
       }
     }
-    sectionsInView = visible;
     if (sectionLoads.length > 0 || forceRelayout) {
-      sectionsPublic = sections;
+      statePublic.sections = sections;
     }
     onScrollChange(scrollTop);
   }
 
   let currentScrollTop = 0;
   let lastScrollTime: number | null = null;
-  async function onScrollChange(scrollTop: number) {
+  async function onScrollChange(scrollTop: number, isUserScroll: boolean = false) {
     currentScrollTop = scrollTop;
+    if (isUserScroll) {
+      statePublic.scrollToTarget = null;
+    }
     const firstVisibleMonth = monthHeights.find(
       (m) =>
-        m.topInTimeline < scrollTop + viewport.height &&
-        scrollTop < m.topInTimeline + m.heightInTimeline,
+        m.top < scrollTop + viewport.height &&
+        scrollTop < m.top + m.height,
     );
     if (firstVisibleMonth) {
       const firstMonthProgress =
-        (scrollTop - firstVisibleMonth.topInTimeline) / firstVisibleMonth.heightInTimeline;
+        (scrollTop - firstVisibleMonth.top) / firstVisibleMonth.height;
       console.assert(
         -1e-3 < firstMonthProgress && firstMonthProgress < 1 + 1e-3,
         firstMonthProgress,
@@ -593,6 +411,22 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
       }
       scrollbarY = scrollY;
     }
+
+    const tops = sectionTops(sections);
+    for (const [sectionIdx, section] of sections.entries()) {
+      if (!section.blocks) {
+        continue;
+      }
+      for (const block of section.blocks) {
+        const gridTop = tops[sectionIdx] + block.top + block.fullHeight - block.gridHeight;
+        if (isUserScroll) {
+          statePublic.forceVisibleItems = null;
+        }
+        const forceVisible = !!block.gridItems.find((it) => statePublic.forceVisibleItems?.has(it.key));
+        block.isVisible = forceVisible || (gridTop < scrollTop + viewport.height + 400 && scrollTop - 400 < gridTop + block.fullHeight);
+      }
+    }
+    statePublic.sections = sections;
   }
 
   function layoutSection(sectionIndex: number, adjustScroll = 'adjustScroll') {
@@ -619,7 +453,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     const delta = section.heightEstimate - oldHeight;
     if (
       adjustScroll === 'adjustScroll' &&
-      sectionTops[sectionIndex] + section.heightEstimate < currentScrollTop
+      sectionTops(sections)[sectionIndex] + section.heightEstimate < currentScrollTop
     ) {
       adjustScrollTop?.({
         what: 'scrollBy',
@@ -740,6 +574,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
 
   async function loadSection(sectionIndex: number, reload: 'reload' | undefined = undefined) {
     const section = sections[sectionIndex];
+    console.assert(!!section);
     if (section.blocks && reload === undefined) {
       return;
     }
@@ -756,7 +591,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
 
   /** Increasing number to track order in which assets are selected. Used for values of selectedAssets */
   let nextSelectionIndex = 0;
-  function setItemSelected(item: TimelineGridItem, selected: boolean) {
+  function setItemSelected(item: TimelineItem, selected: boolean) {
     if (item.itemType === 'photoStack') {
       // stack may be split into multiple grid items, and selecting one should select all of them
       const section = sections[item.pos.sectionIndex];
@@ -765,7 +600,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
         return;
       }
       const segment = section.segments[item.pos.segmentIndex];
-      const itemsOfSameSeries: (TimelineItem & { itemType: 'photoStack' })[] = [];
+      const itemsOfSameSeries: (TimelineItem & { itemType: 'photoStack'; })[] = [];
       for (let i = item.pos.itemIndex; i < segment.items.length; i += 1) {
         const it = segment.items[i];
         if (it.itemType === 'photoStack' && it.seriesId === item.seriesId) {
@@ -812,7 +647,6 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     pos: PositionInTimeline,
     dir: 'left' | 'right',
   ): PositionInTimeline | null {
-    // console.log('getNextItemPosition', $state.snapshot(pos), dir);
     const section = sections[pos.sectionIndex];
     if (section.segments === null) {
       console.error('timeline getNextItemPosition: section is not loaded');
@@ -982,12 +816,15 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     if (setAnimationsEnabled) {
       setAnimationsEnabled(false);
     }
-    sectionsPublic = sections;
+    statePublic.sections = sections;
   }
 
-  function setActualBlockHeight(sectionIdx: number, heights: number[][]) {
+  function setActualBlockHeight({ generation, sectionIdx, heights }: { generation: number; sectionIdx: number; heights: number[][]; }) {
     // FIXME: blocks need a stable identity so hasBeenMeasured flag survives relayout.
     // is hasBeenMeasured has ever been set, don't adjust scroll anymore
+    if (statePublic.generation !== generation) {
+      return;
+    }
     let totalDelta = 0;
     let scrollAdjustDelta = 0;
     let anyChange = false;
@@ -1003,7 +840,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
         }
         if (
           !block.hasBeenMeasured &&
-          sectionTops[sectionIdx] + block.top + block.fullHeight < currentScrollTop
+          sectionTops(sections)[sectionIdx] + block.top + block.fullHeight < currentScrollTop
         ) {
           // Scroll only needs to be adjusted when switching from estimated to measured height.
           // If block has already been laid out and changes we don't want to scroll.
@@ -1030,11 +867,11 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     if (totalDelta !== 0) {
       sections[sectionIdx].heightEstimate += totalDelta;
     }
-    sectionsPublic = sections;
+    statePublic.sections = sections;
     if (scrollToBlock !== null) {
       adjustScrollTop?.({
         what: 'scrollTo',
-        scroll: Math.max(0, sectionTops[sectionIdx] + scrollToBlock.top - viewport.height * 0.25),
+        scroll: Math.max(0, sectionTops(sections)[sectionIdx] + scrollToBlock.top - viewport.height * 0.25),
         behavior: 'smooth',
       });
       return;
@@ -1049,7 +886,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
 
   async function getGridItemTop(
     item: TimelineItem,
-  ): Promise<{ top: number; height: number } | null> {
+  ): Promise<{ top: number; height: number; } | null> {
     const section = sections[item.pos.sectionIndex];
     if (section.segments === null) {
       await loadSection(item.pos.sectionIndex);
@@ -1064,7 +901,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
       console.error('section.blocks is null after calling layoutSection');
       return null;
     }
-    let blockTop = sectionTops[item.pos.sectionIndex];
+    let blockTop = sectionTops(sections)[item.pos.sectionIndex];
     for (const block of section.blocks) {
       for (const gridItem of block.gridItems) {
         if (gridItem.timelineItem.key === item.key) {
@@ -1219,7 +1056,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
         return assetsById.get(lastAssetId).takenDate;
       }
     })();
-    const newSegment: TimelineSegment & { type: 'creatingGroup' } = {
+    const newSegment: TimelineSegment & { type: 'creatingGroup'; } = {
       type: 'creatingGroup',
       items: itemsInGroup,
       sortDate: groupSortDate,
@@ -1232,9 +1069,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     }
     for (const i of affectedSections) {
       layoutSection(i, 'noAdjustScroll');
-      if (!sectionsInView.includes(i)) {
-        sectionsInView.push(i);
-      }
+      sections[i].isVisible = true;
     }
     for (let sectionIdx = 0; sectionIdx < sections.length; sectionIdx += 1) {
       const section = sections[sectionIdx];
@@ -1259,7 +1094,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
       itemsInGroup: itemsInGroup,
       groupSortDate,
     };
-    sectionsPublic = sections;
+    statePublic.sections = sections;
     if (setAnimationsEnabled) {
       setAnimationsEnabled(false);
     }
@@ -1274,7 +1109,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     }
     sections = previousSections;
     state = { state: 'justLooking' };
-    sectionsPublic = sections;
+    statePublic.sections = sections;
     previousSections = [];
     if (setAnimationsEnabled) {
       setAnimationsEnabled(false);
@@ -1315,7 +1150,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     };
     layoutSection(sectionIndex);
     state = { state: 'justLooking' };
-    sectionsPublic = sections;
+    statePublic.sections = sections;
   }
 
   async function addSelectedToExistingGroup(groupId: string): Promise<void> {
@@ -1326,7 +1161,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
       await setAnimationsEnabled(true);
     }
     const affectedSections: number[] = [];
-    let groupToAbsorb: (TimelineSegment & { type: 'creatingGroup' }) | null = null;
+    let groupToAbsorb: (TimelineSegment & { type: 'creatingGroup'; }) | null = null;
     let assetIdsInGroup: AssetId[] | null = null;
     for (const [sectionIdx, section] of sections.entries()) {
       if (section.segments === null) {
@@ -1366,7 +1201,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
 
     await editTimelineGroup(groupId, { assets: assetIdsInGroup, operation: 'add' });
 
-    let mergeInto: (TimelineSegment & { type: 'group' }) | null = null;
+    let mergeInto: (TimelineSegment & { type: 'group'; }) | null = null;
     outer: for (const [sectionIdx, section] of sections.entries()) {
       if (section.segments === null) {
         continue;
@@ -1400,7 +1235,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
         }
       }
     }
-    sectionsPublic = sections;
+    statePublic.sections = sections;
     if (setAnimationsEnabled) {
       setAnimationsEnabled(false);
     }
@@ -1587,11 +1422,12 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     }
   };
 
-  function getContainingSegment(item: TimelineItem): { segment: TimelineSegment | null } {
+  function getContainingSegment(item: TimelineItem): { segment: TimelineSegment | null; } {
+    // FIXME: should be sectionsPublic
     return { segment: sections[item.pos.sectionIndex].segments[item.pos.segmentIndex] };
   }
 
-  function getContainingGroup(item: TimelineItem & { itemType: 'asset' }): TimelineGroupId | null {
+  function getContainingGroup(item: TimelineItem & { itemType: 'asset'; }): TimelineGroupId | null {
     const { segment } = getContainingSegment(item);
     if (!segment || segment.type !== 'group') {
       return null;
@@ -1599,7 +1435,143 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     return segment.groupId;
   }
 
+  let inflightReload: AbortController | null = null;
+  async function reload(newSource: TimelineSource) {
+    if (inflightReload) {
+      inflightReload.abort();
+    }
+    inflightReload = new AbortController();
+    const newData: TimelineSectionsResponse | undefined = await (async () => {
+      try {
+        return (await newSource.getSections({ signal: inflightReload.signal })).data;
+      } catch (e) {
+        if (e instanceof CanceledError) {
+          return;
+        }
+        throw e;
+      }
+    })();
+    if (!newData) {
+      return;
+    }
+    if (newData.sections.length === sections.length) {
+      const noChange = R.zip(newData.sections, sections)
+        .map(([newSection, oldSection]) => newSection.digest === oldSection.data.digest)
+        .every((a) => a);
+      if (noChange) { return; }
+    }
+    dataSource = newSource;
+    const tops = sectionTops(sections);
+    const { referenceItem, visibleKeys } = (() => {
+      const visibleKeys = new SvelteSet();
+      let referenceItem: { sectionId: string, key: string, top: number; } | undefined;
+      for (const [i, section] of sections.entries()) {
+        if (!section.blocks) {
+          continue;
+        }
+        let blocksHeight = 0;
+        for (const b of section.blocks) {
+          for (const item of b.gridItems) {
+            const top = tops[i] + blocksHeight + item.top + b.fullHeight - b.gridHeight;
+            const bottom = top + item.height;
+            if (top <= currentScrollTop + viewport.height && currentScrollTop <= bottom) {
+              if (!referenceItem) { referenceItem = { sectionId: section.data.id, key: item.key, top: top - currentScrollTop }; }
+              visibleKeys.add(item.key);
+            }
+          }
+          blocksHeight += b.fullHeight;
+        }
+      }
+      return { referenceItem, visibleKeys };
+    })();
+
+    sections = newData.sections.map((section, i) => {
+      return {
+        data: section,
+        heightEstimate: estimateHeight(
+          section.totalNormalizedWidth,
+          viewport.width,
+          opts.targetRowHeight,
+        ),
+        segments: null,
+        startDate: dayjs.utc(section.startDate),
+        endDate: dayjs.utc(section.endDate),
+        blocks: null,
+        isVisible: false,
+        monthSlices: newData.monthsSummary[i],
+      };
+    });
+    if (newData.initialAssetSection) {
+      const loadSectionId = newData.initialAssetSection.sectionId;
+      const sectionIdx = sections.findIndex((s) => s.data.id === loadSectionId);
+      if (sectionIdx >= 0) {
+        sections[sectionIdx].isVisible = true;
+        populateSection(sectionIdx, newData.initialAssetSection.segments);
+        layoutSection(sectionIdx);
+      }
+    }
+    if (referenceItem) {
+      // TODO: add the item(s) in view to the query for new sections so that the section containing them can be returned directly as is done for initialAssetSection
+      const loadSectionId = referenceItem.sectionId;
+      const sectionIdx = sections.findIndex((s) => s.data.id === loadSectionId);
+      if (sectionIdx >= 0) {
+        sections[sectionIdx].isVisible = true;
+        await loadSection(sectionIdx);
+        layoutSection(sectionIdx);
+      }
+    }
+    const scrollToTarget = (() => {
+      if (!referenceItem) { return null; }
+      if (!sections.find((sec) => sec.blocks?.find((block) => block.gridItems.find((it) => it.key === referenceItem.key)))) {
+        return null;
+      }
+      return { kind: 'item' as const, key: referenceItem.key, top: referenceItem.top, visibleItems: visibleKeys };
+    })();
+    statePublic = {
+      sections,
+      generation: statePublic.generation + 1,
+      scrollToTarget,
+      forceVisibleItems: visibleKeys,
+    };
+    if (!scrollToTarget) {
+      adjustScrollTop?.({ what: 'scrollTo', scroll: 0, behavior: 'instant' });
+      onSectionIntersectChanged(0);
+      statePublic.scrollToTarget = null;
+    }
+  }
+
+  function getItemTopByKey(key: string): number | null {
+    const secTops = R.pipe(
+      sections,
+      R.map((s) => s.heightEstimate),
+      R.dropLast(1),
+      R.reduce(
+        (acc: number[], height) => {
+          acc.push(acc[acc.length - 1] + height);
+          return acc;
+        },
+        [0],
+      ),
+    );
+    for (const [i, s] of sections.entries()) {
+      if (!s.blocks) { continue; }
+      let blockTop = secTops[i];
+      for (const block of s.blocks) {
+        for (const gridItem of block.gridItems) {
+          if (gridItem.key === key) {
+            const gridTop = blockTop + block.fullHeight - block.gridHeight;
+            return gridTop + gridItem.top;
+          }
+        }
+        blockTop += block.fullHeight;
+      }
+    }
+    return null;
+  }
+
   return {
+    getItemTopByKey,
+    reload,
     createGroupClicked,
     cancelCreateGroup,
     confirmCreateGroup,
@@ -1607,6 +1579,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     addSelectedToExistingGroup,
     createStackClicked,
     setAssetSeriesSelection,
+    get generation() { return statePublic.generation; },
     get state() {
       return state.state;
     },
@@ -1616,14 +1589,8 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     get addToGroupClickAreas() {
       return addToGroupClickAreas;
     },
-    get timelineHeight() {
-      return timelineHeight;
-    },
     get sections() {
-      return sectionsPublic;
-    },
-    get visibleSections() {
-      return visibleSections;
+      return statePublic.sections;
     },
     get options() {
       return opts;
@@ -1662,6 +1629,15 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     set setAnimationsEnabled(v: ((enabled: boolean) => Promise<void>) | null) {
       setAnimationsEnabled = v;
     },
+    onScrub: (month: MonthSliceHeight & { progressInMonth: number; }) => {
+      const timelineMonth = monthHeights.find(
+        (m) => m.year === month.year && m.month === month.month && m.sectionIdx === month.sectionIdx,
+      );
+      if (!timelineMonth) {
+        return;
+      }
+      statePublic.scrollToTarget = { kind: 'time', progressInMonth: month.progressInMonth, ...timelineMonth };
+    },
     getAssetSeries: (id) => assetSeriesById.get(id),
     getAsset: (id) => assetsById.get(id),
     initialize,
@@ -1682,18 +1658,16 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
       return monthHeights;
     },
     monthForScrollbarY: (scrollY: number) => {
-      return monthHeights.findLast((m) => m.topInScrollbar <= scrollY);
-    },
-    monthForScrollY: (scrollY: number) => {
-      return monthHeights.find(
-        (m) => scrollY * timelineHeight < m.topInTimeline + m.heightInTimeline,
-      );
+      return scrollbarMonthHeights.findLast((m) => m.top <= scrollY);
     },
     get sectionTops() {
-      return sectionTops;
+      return sectionTops(statePublic.sections);
     },
     get sectionHeights() {
-      return sectionHeights;
+      return R.pipe(statePublic.sections, R.map((s) => s.heightEstimate));
+    },
+    get timelineHeight() {
+      return R.sum(this.sectionHeights);
     },
     get scrollbarY() {
       return scrollbarY;
@@ -1703,6 +1677,9 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     },
     set adjustScrollTop(cb: ScrollCallback | null) {
       adjustScrollTop = cb;
+    },
+    get scrollToPos() {
+      return scrollToPos;
     },
     rotateAssetCW: async (assetId: AssetId) => {
       const asset = assetsById.get(assetId);
@@ -1723,7 +1700,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
       const {
         newMirror,
         newRotation,
-      }: { newMirror: MirrorCorrection; newRotation?: number | undefined } = (() => {
+      }: { newMirror: MirrorCorrection; newRotation?: number | undefined; } = (() => {
         if (mirror === 'none') {
           return { newMirror: axis };
         } else if (mirror != axis) {
@@ -1794,4 +1771,155 @@ function selectYearLabels(ys: number[], labelHeight: number): Set<number> {
     keep.add(i);
   }
   return keep;
+}
+
+type MonthSliceHeight = {
+  sectionIdx: number;
+  month: number;
+  year: number;
+  height: number;
+  top: number;
+};
+
+function computeMonthHeights(sections: TimelineSection[], viewport: Viewport, opts: TimelineOptions): MonthSliceHeight[] {
+  const months: MonthSliceHeight[] = [];
+  const pushOrAdd = (m: MonthSliceHeight) => {
+    if (months.length > 0) {
+      const last = months[months.length - 1];
+      if (last.sectionIdx === m.sectionIdx && last.year === m.year && last.month === m.month) {
+        last.height += m.height;
+        return;
+      }
+    }
+    months.push(m);
+  };
+  const tops = sectionTops(sections);
+  for (const [sectionIdx, section] of sections.entries()) {
+    // restart/anchor the cumulative height sum at each section since section starts are the only y positions
+    // we always know. Month heights within a section are guessed and can be fixed when they're actually loaded,
+    // but for that we need to actually jump to the correct section.
+    // FIXME: summed month height estimates could become taller than the section and estimated y might jump to the wrong section which might not contain the target month anymore.
+    // summed heights must always == total section height, and keeping separate section + month heights doesn't make sense
+    let top = tops[sectionIdx];
+    if (section.blocks !== null) {
+      for (const block of section.blocks) {
+        const date = block.sortDate.tz('utc');
+        pushOrAdd({
+          sectionIdx,
+          year: date.year(),
+          month: date.month() + 1, // dayjs months are 0 indexed
+          height: block.fullHeight,
+          top
+        });
+        top += block.fullHeight;
+      }
+    } else {
+      for (const { year, month, totalNormalizedWidth } of section.monthSlices) {
+        const height = Math.max(
+          opts.targetRowHeight,
+          estimateHeight(totalNormalizedWidth, viewport.width, opts.targetRowHeight),
+        );
+        pushOrAdd({
+          sectionIdx,
+          year,
+          month,
+          height,
+          top
+        });
+        top += height;
+      }
+    }
+  }
+  return months;
+}
+
+function computeScrollbarMonthHeights(heightsInTimeline: MonthSliceHeight[], viewport: Viewport): (MonthSliceHeight & { top: number; })[] {
+  let totalRawHeight = 0;
+  const totalMonthHeights = new Map<string, number>();
+  for (const m of heightsInTimeline) {
+    const key = `${m.year}-${m.month}`;
+    totalMonthHeights.set(key, totalMonthHeights.getOrInsert(key, 0) + m.height);
+    totalRawHeight += m.height;
+  }
+  const monthScaling = new Map<string, number>();
+
+  const compressThresh = (3 / totalMonthHeights.size) * totalRawHeight;
+  for (const [key, height] of totalMonthHeights.entries()) {
+    const scaled =
+      height > compressThresh ? compressThresh * (1 + Math.log(height / compressThresh)) : height;
+    const scale = height > 0.0 ? scaled / height : 1.0;
+    monthScaling.set(key, scale);
+  }
+
+  const heights = heightsInTimeline.map((m) => {
+    const scale = monthScaling.get(`${m.year}-${m.month}`) ?? 1.0;
+    return { ...m, height: scale * m.height, top: 0 };
+  });
+
+  const totalHeight = R.pipe(
+    heights,
+    R.map((m) => m.height),
+    R.sum(),
+  );
+  for (const m of heights) {
+    m.height = (m.height / totalHeight) * viewport.scrollbarHeight;
+  }
+  let top = 0;
+  for (const m of heights) {
+    m.top = top;
+    top += m.height;
+  }
+  return heights;
+}
+
+function computeScrollbarMonthMarkers(monthHeights: MonthSliceHeight[], viewport: Viewport): ScrollbarMonth[] {
+  let cumulHeight = 0;
+  const monthMarkers: ScrollbarMonth[] = [];
+  let lastMarkerTop = 0;
+  for (const { sectionIdx, year, month, height } of monthHeights) {
+    const showYear =
+      monthMarkers.length === 0 || year !== monthMarkers[monthMarkers.length - 1].year;
+    const showMonth =
+      monthMarkers.length === 0 ||
+      (month !== monthMarkers[monthMarkers.length - 1].month && cumulHeight - lastMarkerTop > 8);
+    if (showMonth) {
+      lastMarkerTop = cumulHeight;
+    }
+    monthMarkers.push({
+      sectionIdx,
+      year,
+      month,
+      height,
+      showYear,
+      showMonth,
+      top: cumulHeight,
+    });
+    cumulHeight += height;
+  }
+  const yearMarkers = monthMarkers.filter((month) => month.showYear);
+  const yearStarts = yearMarkers.map((m) => m.top);
+  const keepYears = selectYearLabels(yearStarts, 10);
+  for (const [i, marker] of yearMarkers.entries()) {
+    marker.showYear = keepYears.has(i);
+  }
+  for (const m of monthMarkers) {
+    m.height = (m.height / cumulHeight) * viewport.scrollbarHeight;
+    m.top = (m.top / cumulHeight) * viewport.scrollbarHeight;
+  }
+  return monthMarkers;
+}
+
+function sectionTops(sections: TimelineSection[]): number[] {
+  return R.pipe(
+    sections,
+    R.map((s) => s.heightEstimate),
+    R.dropLast(1),
+    R.reduce(
+      (acc: number[], height) => {
+        acc.push(acc[acc.length - 1] + height);
+        return acc;
+      },
+      [0],
+    ),
+  );
 }

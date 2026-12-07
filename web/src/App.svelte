@@ -16,9 +16,9 @@
   <MainLayout content={listAlbums} showAppBarOverride={false} activeSideBarEntry="albums" />
 {:else if resolve($path, '/albums/:id')}
   <AlbumDetail albumId={$params['id']} />
-{:else if resolve($path, '/map')}
+{:else if resolve($path, '/map') || resolve($path, '/map/gallery/:id') }
   {#snippet worldMap()}
-    <WorldMap />
+    <WorldMap openedAssetId={$params['id'] ?? null} />
   {/snippet}
   <MainLayout content={worldMap} showAppBarOverride={false} activeSideBarEntry="map" />
 {/if}

@@ -210,6 +210,7 @@ diesel::table! {
         section_idx -> BigInt,
         section_len -> Integer,
         total_width -> Double,
+        digest -> BigInt,
     }
 }
 

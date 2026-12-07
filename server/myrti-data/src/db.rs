@@ -1,10 +1,16 @@
 use deadpool_diesel::Pool;
 use deadpool_diesel::sqlite::{Hook, Manager, Object};
 use diesel::connection::SimpleConnection;
+use diesel::declare_sql_function;
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 use eyre::{Context, Result};
 
 pub(super) const MIGRATIONS: EmbeddedMigrations = embed_migrations!();
+
+#[declare_sql_function]
+extern "SQL" {
+    fn hash_digest(x: diesel::sql_types::Text) -> diesel::sql_types::BigInt;
+}
 
 pub fn open_db_pool(sqlite_url: &str) -> Result<DbPool> {
     let manager = Manager::new(sqlite_url, deadpool_diesel::Runtime::Tokio1);
@@ -46,6 +52,11 @@ pub fn migrate(conn: &mut diesel::SqliteConnection) -> Result<()> {
 }
 
 fn connection_setup(conn: &mut diesel::SqliteConnection) -> Result<()> {
+    hash_digest_utils::register_impl(conn, |x: *const str| {
+        let digest = unsafe { fasthash::sea::hash64((*x).as_bytes()) };
+        digest.cast_signed()
+    })
+    .wrap_err("error registering hash function impl")?;
     conn.batch_execute(
         r#"
 PRAGMA journal_mode = wal;

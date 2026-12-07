@@ -210,6 +210,16 @@ WITH SectionLen AS (
 		OR EXISTS (SELECT * FROM RebuildFullTimeline))
 	AND (Asset.series_id IS NULL OR Asset.is_series_selection = 1)
 	GROUP BY TimelineItem.section_idx
+), SectionDigest AS (
+    SELECT section_idx
+    , hash_digest(
+        json_group_array(
+            json_array(asset_id, group_id)
+            ORDER BY sort_date DESC, taken_date DESC, series_id, group_id DESC, asset_id DESC
+        )
+    ) AS digest
+    FROM TimelineItem
+    GROUP BY section_idx
 )
 INSERT INTO TimelineSection (
 	section_idx
@@ -219,8 +229,10 @@ INSERT INTO TimelineSection (
 SELECT SectionLen.section_idx
 , SectionLen.num_assets
 , SectionWidth.total_width
-FROM SectionLen, SectionWidth
-WHERE SectionLen.section_idx = SectionWidth.section_idx;
+, SectionDigest.digest
+FROM SectionLen, SectionWidth, SectionDigest
+WHERE SectionLen.section_idx = SectionWidth.section_idx
+AND SectionDigest.section_idx = SectionLen.section_idx;
 
 -- Insert assets in series that are not in the series selection, which were filtered out at the very start.
 -- Do this after sections and widths are computed since these do not appear in the grid.

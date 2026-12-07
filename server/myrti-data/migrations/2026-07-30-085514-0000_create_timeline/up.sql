@@ -23,6 +23,7 @@ CREATE TABLE TimelineSection (
   section_idx INTEGER PRIMARY KEY
   , section_len INTEGER NOT NULL
   , total_width REAL NOT NULL
+  , digest INTEGER NOT NULL
   , CONSTRAINT valid_section_len CHECK (0 < section_len)
 ) STRICT;
 

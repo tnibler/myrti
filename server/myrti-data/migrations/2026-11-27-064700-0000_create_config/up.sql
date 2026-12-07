@@ -32,6 +32,9 @@ CREATE TABLE DisableVideoTranscodingGlob(
   , CONSTRAINT bool_is_include CHECK (is_include IN (0, 1))
   , CONSTRAINT nonempty_pattern CHECK (pattern <> '')
   , CONSTRAINT enum_glob_kind CHECK (kind IN (0, 1))
-  , UNIQUE (root_dir_id, pattern)
+  , CONSTRAINT unique_pattern UNIQUE (root_dir_id, pattern)
   , FOREIGN KEY (root_dir_id) REFERENCES AssetRootDir(asset_root_dir_id)
 ) STRICT;
+
+CREATE UNIQUE INDEX index_unique_disable_video_transcoding_globs_all_roots ON DisableVideoTranscodingGlob(pattern)
+WHERE root_dir_id IS NULL;

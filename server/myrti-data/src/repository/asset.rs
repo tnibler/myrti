@@ -500,6 +500,7 @@ pub fn get_video_files_with_no_acceptable_video_repr(
                 (
                     SELECT 1 FROM DisableVideoTranscodingGlob
                     WHERE DisableVideoTranscodingGlob.kind = 1
+                    AND COALESCE(DisableVideoTranscodingGlob.root_dir_id, AssetFile.root_dir_id) = AssetFile.root_dir_id
                     AND DisableVideoTranscodingGlob.is_include = 0
                     AND AssetFile.file_path GLOB pattern
                 )
@@ -507,6 +508,7 @@ pub fn get_video_files_with_no_acceptable_video_repr(
                 (
                     SELECT 1 FROM DisableVideoTranscodingGlob
                     WHERE DisableVideoTranscodingGlob.is_include = 1
+                    AND COALESCE(DisableVideoTranscodingGlob.root_dir_id, AssetFile.root_dir_id) = AssetFile.root_dir_id
                     AND AssetFile.file_path GLOB pattern
                 )
             )
@@ -559,11 +561,13 @@ pub fn get_missing_video_ladders(
                 WHERE AssetFile.asset_type = 2 AND (NOT EXISTS (
                     SELECT 1 FROM DisableVideoTranscodingGlob
                     WHERE is_include = 0
+                    AND COALESCE(DisableVideoTranscodingGlob.root_dir_id, AssetFile.root_dir_id) = AssetFile.root_dir_id
                     AND AssetFile.file_path GLOB pattern
                 )
                 OR EXISTS (
                     SELECT 1 FROM DisableVideoTranscodingGlob
                     WHERE is_include = 1
+                    AND COALESCE(DisableVideoTranscodingGlob.root_dir_id, AssetFile.root_dir_id) = AssetFile.root_dir_id
                     AND AssetFile.file_path GLOB pattern
                 ))
             )

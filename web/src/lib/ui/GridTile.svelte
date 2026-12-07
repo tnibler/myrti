@@ -19,7 +19,6 @@
   import {
     mdiProgressWrench,
     mdiPlayCircleOutline,
-    mdiCheckCircle,
     mdiCheckCircleOutline,
     mdiCheckboxMarkedCircle,
     mdiCircleOutline,
@@ -28,7 +27,7 @@
   import { fade } from 'svelte/transition';
   import { thumbHashToRGBA } from 'thumbhash';
   import { base91Decode } from '@lib/base91';
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy } from 'svelte';
   import { imageQueue } from '@lib/timeline-grid/image-fetch-queue';
 
   type GridTileProps = {
@@ -86,30 +85,42 @@
   const isHoverable = $derived(selectState.state !== 'unclickable');
 
   let thumbHashVisible = $state(false);
-  const thumbnailUrl = $derived(`/api/files/${asset.repFile.fileId}/thumbnail/large/avif`);
-  let dataUrl: string | null = $state(null);
+  type LoadingThumbnail = { src: string; dataUrl: string | null };
+  let thumbnail: LoadingThumbnail | null = $state(null as LoadingThumbnail | null);
+  let lastDataUrl: string | null = null;
+  let retainedDataUrl: string | null = $derived(
+    thumbnail?.dataUrl ? (lastDataUrl = thumbnail?.dataUrl) : lastDataUrl,
+  );
 
   $effect(() => {
-    imageQueue.updatePriority(thumbnailUrl, viewportDistance);
-  });
-
-  $effect(() => {
-    if (thumbnailUrl && viewportDistance < 400) {
+    const thumbnailSrc = `/api/files/${asset.repFile.fileId}/thumbnail/large/avif`;
+    const inViewport = viewportDistance < 400;
+    if (thumbnail !== null) {
+      imageQueue.updatePriority(thumbnail.src, viewportDistance);
+      if (thumbnail.src === thumbnailSrc && inViewport) {
+        return;
+      } else {
+        imageQueue.abort(thumbnail.src);
+      }
+    }
+    if (inViewport) {
+      thumbnail = { src: thumbnailSrc, dataUrl: null };
       imageQueue
-        .fetch(thumbnailUrl, viewportDistance)
-        .then((url) => {
-          dataUrl = url;
+        .fetch(thumbnailSrc, viewportDistance)
+        .then((dataUrl) => {
+          thumbnail = { dataUrl, src: thumbnailSrc };
         })
-        .catch(() => null);
-    } else if (thumbnailUrl) {
-      imageQueue.abort(thumbnailUrl);
-      dataUrl = null;
+        .catch(() => {
+          thumbnail = null;
+        });
     }
   });
 
   onDestroy(() => {
-    imageQueue.abort(thumbnailUrl);
-    dataUrl = null;
+    if (thumbnail) {
+      imageQueue.abort(thumbnail.src);
+    }
+    thumbnail = null;
   });
 
   function thumbnailLoadOnce(node: HTMLImageElement) {
@@ -194,11 +205,11 @@
           ? 'scaleX(-1)'
           : ''}
     ></canvas>
-    {#if dataUrl}
+    {#if retainedDataUrl}
       <img
         {@attach thumbnailLoadOnce}
         id={imgElId}
-        src={dataUrl}
+        src={retainedDataUrl}
         class="absolute transition-opacity"
         class:rounded-xl={isSelected}
         class:scale-[0.85]={isSelected}

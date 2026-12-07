@@ -230,7 +230,7 @@ export interface EditTimelineGroupRequest {
 
 export type FileId = string;
 
-export interface GetSectionsInBboxQuery {
+export interface GeoBbox {
   latMax: number;
   latMin: number;
   lonMax: number;
@@ -418,6 +418,7 @@ export interface TimelineMonthSlice {
 }
 
 export interface TimelineSection {
+  digest: string;
   id: TimelineSectionId;
   numAssets: number;
   totalNormalizedWidth: number;
@@ -482,7 +483,7 @@ export type RegenerateThumbnail200 = unknown | null;
 export type DeleteSeries200 = unknown | null;
 
 export type GetSectionsInGeoBboxParams = {
-  bbox: GetSectionsInBboxQuery;
+  bbox: GeoBbox;
 };
 
 export type GetSegmentsInGeoBboxParams = {

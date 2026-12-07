@@ -33,7 +33,7 @@ SeriesDate AS (
 	, group_id
 	, group_date
 	, group_id IS NOT NULL 
-		AND lag(group_id) OVER (ORDER BY sort_date DESC, taken_date DESC, group_id DESC, asset_id DESC)
+		AND lag(group_id) OVER (ORDER BY sort_date DESC, taken_date DESC, series_id, group_id DESC, asset_id DESC)
 		IS NOT group_id AS is_group_start
 	, sort_date
 	, date(sort_date / 1000, 'unixepoch', 'start of day') AS day
@@ -225,6 +225,7 @@ INSERT INTO TimelineSection (
 	section_idx
 	, section_len
 	, total_width
+    , digest
 )
 SELECT SectionLen.section_idx
 , SectionLen.num_assets

@@ -13,9 +13,9 @@ INSERT INTO TimelineMonth(
 	, num_assets
 	, total_width
 )
-SELECT start_of_month
+SELECT AssetMonth.start_of_month
 	, TimelineItem.section_idx
 	, COUNT(*)
 	, SUM(normalized_width)
 FROM AssetMonth INNER JOIN TimelineItem on AssetMonth.asset_id = TimelineItem.asset_id
-GROUP BY section_idx, start_of_month;
+GROUP BY section_idx, TimelineItem.start_of_month;

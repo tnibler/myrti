@@ -58,6 +58,12 @@ CREATE TABLE Asset (
   , FOREIGN KEY (series_id) REFERENCES AssetSeries(series_id)
   , CONSTRAINT opt_cols_gps CHECK((gps_latitude IS NULL AND gps_longitude IS NULL) OR (gps_latitude IS NOT NULL AND gps_longitude IS NOT NULL))
   , CONSTRAINT enum_gps_source CHECK (gps_source IN (0, 1))
+  , CONSTRAINT gps_range CHECK (
+      -180_000_000_000 <= gps_longitude
+      AND gps_longitude <= 180_000_000_000
+      AND -90_000_000_000 <= gps_latitude
+      AND gps_latitude <= 90_000_000_000 
+  )
 );
 
 CREATE TABLE AssetFile (
@@ -244,6 +250,20 @@ CREATE TABLE ImageRepresentation (
   , file_key TEXT NOT NULL
   , FOREIGN KEY (file_id) REFERENCES ImageFile(file_id)
 ) STRICT;
+
+CREATE VIEW ImageRepresentationsJson AS
+SELECT ImageRepresentation.file_id
+, json_group_array(
+    json_object(
+        'id', CAST(ImageRepresentation.image_repr_id AS TEXT)
+        , 'format', ImageRepresentation.format_name
+        , 'width', ImageRepresentation.width
+        , 'height', ImageRepresentation.height
+        , 'size', ImageRepresentation.file_size
+    )
+) AS image_representations
+FROM ImageRepresentation
+GROUP BY ImageRepresentation.file_id;
 
 CREATE TABLE AlbumThumbnail (
   thumbnail_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL

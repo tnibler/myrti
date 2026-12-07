@@ -468,6 +468,7 @@ export const getSectionsInGeoBboxResponse = zod.object({
   ),
   sections: zod.array(
     zod.object({
+      digest: zod.string(),
       id: zod.string(),
       numAssets: zod.number(),
       totalNormalizedWidth: zod.number(),
@@ -795,6 +796,7 @@ export const getTimelineSectionsResponse = zod.object({
   ),
   sections: zod.array(
     zod.object({
+      digest: zod.string(),
       id: zod.string(),
       numAssets: zod.number(),
       totalNormalizedWidth: zod.number(),

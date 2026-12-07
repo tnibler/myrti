@@ -845,7 +845,7 @@
             "in": "query",
             "required": true,
             "schema": {
-              "$ref": "#/components/schemas/GetSectionsInBboxQuery"
+              "$ref": "#/components/schemas/GeoBbox"
             }
           }
         ],
@@ -1594,7 +1594,7 @@
       "FileId": {
         "type": "string"
       },
-      "GetSectionsInBboxQuery": {
+      "GeoBbox": {
         "type": "object",
         "required": [
           "latMin",
@@ -1975,7 +1975,7 @@
           },
           "numAssets": {
             "type": "integer",
-            "format": "int32"
+            "format": "int64"
           },
           "totalNormalizedWidth": {
             "type": "number",
@@ -1992,9 +1992,13 @@
         "required": [
           "id",
           "numAssets",
-          "totalNormalizedWidth"
+          "totalNormalizedWidth",
+          "digest"
         ],
         "properties": {
+          "digest": {
+            "type": "string"
+          },
           "id": {
             "$ref": "#/components/schemas/TimelineSectionId"
           },

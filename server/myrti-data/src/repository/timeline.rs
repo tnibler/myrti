@@ -5,10 +5,10 @@ use diesel::{
     RunQueryDsl, Selectable, SelectableHelper,
     connection::SimpleConnection,
     deserialize::{Queryable, QueryableByName},
+    dsl::{count, json_array_2, json_group_array, sum},
     prelude::*,
-    query_builder::{QueryBuilder, QueryFragment},
-    sql_query,
-    sqlite::SqliteQueryBuilder,
+    sql_types::{Bool, Double, Nullable, Text},
+    sqlite::Sqlite,
 };
 use eyre::{Context, Result, eyre};
 use itertools::Itertools;
@@ -19,9 +19,12 @@ use super::{
     schema,
     util::datetime_from_db_repr,
 };
-use crate::model::{
-    self, Asset, AssetId, AssetSeriesId, AssetSpe, FileId, Image, InSeries, TimelineGroup,
-    TimelineGroupId, TimelineSectionId,
+use crate::{
+    db::hash_digest,
+    model::{
+        self, Asset, AssetId, AssetSeriesId, AssetSpe, FileId, Image, InSeries, TimelineGroup,
+        TimelineGroupId, TimelineSectionId,
+    },
 };
 
 use super::{db_entity::DbAsset, timeline_group::get_timeline_group};
@@ -80,6 +83,7 @@ pub struct TimelineSection {
     pub id: TimelineSectionId,
     pub num_assets: i32,
     pub total_normalized_width: f64,
+    pub digest: u64,
 }
 
 #[derive(Debug, Clone, Selectable, Queryable, QueryableByName)]
@@ -89,6 +93,7 @@ struct RowTimelineSection {
     pub section_idx: i64,
     pub section_len: i32,
     pub total_width: f64,
+    pub digest: i64,
 }
 
 #[tracing::instrument(skip(conn), level = "debug")]
@@ -106,6 +111,7 @@ pub fn get_sections(conn: &mut DbConn) -> Result<Vec<TimelineSection>> {
                 id: TimelineSectionId(row.section_idx),
                 num_assets: row.section_len,
                 total_normalized_width: row.total_width,
+                digest: row.digest.cast_unsigned()
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -117,7 +123,7 @@ pub struct TimelineMonth {
     pub year: i32,
     pub month: i32,
     pub section_idx: i64,
-    pub num_assets: i32,
+    pub num_assets: i64,
     pub total_normalized_width: f64,
 }
 
@@ -153,7 +159,7 @@ pub fn get_months(conn: &mut DbConn) -> Result<Vec<TimelineMonth>> {
                 year: date.year(),
                 month: date.month().try_into()?,
                 section_idx: row.section_idx,
-                num_assets: row.num_assets,
+                num_assets: row.num_assets.into(),
                 total_normalized_width: row.total_width,
             })
         })
@@ -232,15 +238,6 @@ struct RowTimelineSegmentInSection {
     pub video_file: Option<DbVideoFile>,
     #[diesel(embed)]
     pub image_file: Option<DbImageFile>,
-    // #[diesel(sql_type = diesel::sql_types::Nullable::<diesel::sql_types::Text>)]
-    // #[diesel(column_name = image_representations)]
-    // pub image_representations: Option<String>,
-}
-
-#[derive(Debug, Clone, Queryable, QueryableByName)]
-struct ImageReprColumn {
-    #[diesel(sql_type = diesel::sql_types::Nullable::<diesel::sql_types::Text>)]
-    pub image_representations: Option<String>,
 }
 
 #[instrument(err(Debug), skip(conn), level = "debug")]
@@ -251,93 +248,120 @@ pub fn get_segments_in_section(
     get_segments_in_section_impl(conn, Some((section_idx, section_idx)), None)
 }
 
-pub fn get_months_in_geo_bbox(conn: &mut DbConn, bbox: &GeoBbox) -> Result<Vec<TimelineMonth>> {
-    let query = sql_query(
-        r#"
-        WITH BboxAssets AS (
-            SELECT Asset.asset_id
-            , unixepoch(date(Asset.taken_date / 1000, 'unixepoch', 'start of month')) AS start_of_month
-            , AssetFile.width
-            , AssetFile.height
-            , TimelineItem.section_idx
-            FROM Asset
-            INNER JOIN GeoIndex ON Asset.asset_id = GeoIndex.asset_id
-            AND ? <= GeoIndex.lat_min AND GeoIndex.lat_max <= ?
-            AND ? <= GeoIndex.lon_min AND GeoIndex.lon_max <= ?
-            AND GeoIndex.is_hidden = 0
-            INNER JOIN TimelineItem ON Asset.asset_id = TimelineItem.asset_id
-            INNER JOIN AssetFile ON Asset.rep_file_id = AssetFile.file_id
-        )
-        SELECT start_of_month
-        , section_idx
-        , COUNT(*) AS num_assets
-    	, SUM(CAST(width AS REAL) / CAST(height AS REAL)) AS total_width
-        FROM BboxAssets
-        GROUP BY section_idx, start_of_month
-        ORDER BY section_idx ASC, start_of_month DESC;
-    "#,
-    )
-    .bind::<diesel::sql_types::Double, _>(bbox.lat_min)
-    .bind::<diesel::sql_types::Double, _>(bbox.lat_max)
-    .bind::<diesel::sql_types::Double, _>(bbox.lon_min)
-    .bind::<diesel::sql_types::Double, _>(bbox.lon_max);
+#[declare_sql_function]
+extern "SQL" {
+    fn coalesce(a: Nullable<Double>, b: Nullable<Double>) -> Nullable<Double>;
+}
 
-    let rows: Vec<RowTimelineMonth> = query
+pub fn get_months_in_geo_bbox(conn: &mut DbConn, bbox: &GeoBbox) -> Result<Vec<TimelineMonth>> {
+    use schema::{AssetFile, GeoIndex, TimelineItem};
+    let rows: Vec<(i64, i64, i64, f64)> = GeoIndex::table
+        .inner_join(AssetFile::table.on(GeoIndex::rep_file_id.eq(AssetFile::file_id)))
+        .inner_join(TimelineItem::table)
+        .filter(geo_index_in_bbox(bbox).and(GeoIndex::is_hidden.eq(0)))
+        .group_by((TimelineItem::section_idx, TimelineItem::start_of_month))
+        .select((
+            TimelineItem::start_of_month,
+            TimelineItem::section_idx,
+            count(TimelineItem::asset_id),
+            sum(AssetFile::width.cast::<Double>() / AssetFile::height.cast::<Double>())
+                .assume_not_null(),
+        ))
+        .order_by((
+            TimelineItem::section_idx.asc(),
+            TimelineItem::start_of_month.desc(),
+        ))
         .load(conn)
         .wrap_err("error querying timeline months in bounding box")?;
+
     rows.into_iter()
-        .map(|row| {
-            let date =
-                chrono::DateTime::from_timestamp(row.start_of_month, 0).ok_or_else(|| {
-                    eyre!(
-                        "could not convert timestamp {} to Utc DateTime",
-                        row.start_of_month
-                    )
-                })?;
+        .map(|(start_of_month, section_idx, num_assets, total_width)| {
+            let date = chrono::DateTime::from_timestamp(start_of_month, 0).ok_or_else(|| {
+                eyre!(
+                    "could not convert timestamp {} to Utc DateTime",
+                    start_of_month
+                )
+            })?;
 
             Ok::<_, eyre::Error>(TimelineMonth {
                 year: date.year(),
                 month: date.month().try_into()?,
-                section_idx: row.section_idx,
-                num_assets: row.num_assets,
-                total_normalized_width: row.total_width,
+                section_idx,
+                num_assets,
+                total_normalized_width: total_width,
             })
         })
         .try_collect()
         .wrap_err("error getting timeline month summaries")
 }
 
+fn geo_index_in_bbox<QS>(bbox: &GeoBbox) -> Box<dyn BoxableExpression<QS, Sqlite, SqlType = Bool>>
+where
+    QS: QuerySource,
+    schema::GeoIndex::columns::lat_min: SelectableExpression<QS>,
+    schema::GeoIndex::columns::lat_max: SelectableExpression<QS>,
+    schema::GeoIndex::columns::lon_min: SelectableExpression<QS>,
+    schema::GeoIndex::columns::lon_max: SelectableExpression<QS>,
+{
+    use schema::GeoIndex;
+    if bbox.lon_min <= bbox.lon_max {
+        Box::new(
+            GeoIndex::lat_min
+                .ge::<f64>(bbox.lat_min)
+                .and(GeoIndex::lat_max.le::<f64>(bbox.lat_max))
+                .and(
+                    GeoIndex::lon_min
+                        .ge::<f64>(bbox.lon_min)
+                        .and(GeoIndex::lon_max.le::<f64>(bbox.lon_max)),
+                ),
+        )
+    } else {
+        Box::new(
+            GeoIndex::lat_min
+                .ge::<f64>(bbox.lat_min)
+                .and(GeoIndex::lat_max.le::<f64>(bbox.lat_max))
+                .and(
+                    GeoIndex::lon_min
+                        .ge(bbox.lon_min)
+                        .and(GeoIndex::lon_max.le(180.0))
+                        .or(GeoIndex::lon_min
+                            .ge(-180.0)
+                            .and(GeoIndex::lon_max.le(bbox.lon_max))),
+                ),
+        )
+    }
+}
+
 #[instrument(err(Debug), skip(conn), level = "debug")]
 pub fn get_sections_in_geo_bbox(conn: &mut DbConn, bbox: &GeoBbox) -> Result<Vec<TimelineSection>> {
-    let query = sql_query(
-        r#"
-        SELECT TimelineItem.section_idx
-        , COUNT(*) AS section_len
-        , SUM(CAST(AssetFile.width AS REAL) / CAST(AssetFile.height AS REAL)) AS total_width
-        FROM TimelineItem
-        INNER JOIN Asset ON Asset.asset_id = TimelineItem.asset_id
-        INNER JOIN AssetFile ON Asset.rep_file_id = AssetFile.file_id
-        INNER JOIN GeoIndex ON TimelineItem.asset_id = GeoIndex.asset_id
-        AND ? <= GeoIndex.lat_min AND GeoIndex.lat_max <= ?
-        AND ? <= GeoIndex.lon_min AND GeoIndex.lon_max <= ?
-        AND GeoIndex.is_hidden = 0
-        GROUP BY TimelineItem.section_idx;
-    "#,
-    )
-    .bind::<diesel::sql_types::Double, _>(bbox.lat_min)
-    .bind::<diesel::sql_types::Double, _>(bbox.lat_max)
-    .bind::<diesel::sql_types::Double, _>(bbox.lon_min)
-    .bind::<diesel::sql_types::Double, _>(bbox.lon_max);
-    let rows: Vec<RowTimelineSection> = query
+    use schema::{AssetFile, GeoIndex, TimelineItem};
+
+    let rows: Vec<(i64, i64, f64, i64)> = TimelineItem::table
+        .inner_join(GeoIndex::table)
+        .inner_join(AssetFile::table.on(GeoIndex::rep_file_id.eq(AssetFile::file_id)))
+        .filter(geo_index_in_bbox(bbox).and(GeoIndex::is_hidden.eq(0)))
+        .group_by(TimelineItem::section_idx)
+        .select((
+            TimelineItem::section_idx,
+            count(TimelineItem::asset_id),
+            sum(AssetFile::width.cast::<Double>() / AssetFile::height.cast::<Double>())
+                .assume_not_null(),
+            hash_digest(
+                json_group_array(json_array_2(TimelineItem::asset_id, TimelineItem::group_id))
+                    .aggregate_order(timeline_order_by())
+                    .cast::<Text>(),
+            ),
+        ))
         .load(conn)
         .wrap_err("error querying table timeline sections in bounding box")?;
     let sections = rows
         .into_iter()
-        .map(|row| {
+        .map(|(section_idx, num_assets, total_width, digest)| {
             Ok(TimelineSection {
-                id: TimelineSectionId(row.section_idx),
-                num_assets: row.section_len,
-                total_normalized_width: row.total_width,
+                id: TimelineSectionId(section_idx),
+                num_assets: num_assets.try_into().expect("TODO change to i64"),
+                total_normalized_width: total_width,
+                digest: digest.cast_unsigned()
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -361,95 +385,56 @@ pub struct GeoBbox {
     pub lon_max: f64,
 }
 
+#[diesel::dsl::auto_type]
+fn timeline_order_by() -> _ {
+    (
+        schema::TimelineItem::section_idx,
+        schema::TimelineItem::sort_date.desc(),
+        schema::TimelineItem::taken_date.desc(),
+        schema::TimelineItem::segment_id,
+        schema::TimelineItem::series_id,
+        schema::TimelineItem::group_id.desc(),
+        schema::TimelineItem::asset_id,
+    )
+}
+
 fn get_segments_in_section_impl(
     conn: &mut DbConn,
     section_idx_range: Option<(TimelineSectionId, TimelineSectionId)>,
     geo_bbox: Option<&GeoBbox>,
 ) -> Result<Vec<TimelineSegment>> {
-    let mut qb = SqliteQueryBuilder::new();
-    qb.push_sql(
-        r#"
-    SELECT
-    "#,
-    );
-    RowTimelineSegmentInSection::as_select().to_sql(&mut qb, &diesel::sqlite::Sqlite)?;
-    qb.push_sql(
-        r#"
-        , image_representations
-    FROM
-    TimelineItem INNER JOIN Asset ON Asset.asset_id = TimelineItem.asset_id
-    INNER JOIN AssetFile ON AssetFile.file_id = Asset.rep_file_id
-    "#,
-    );
-    if geo_bbox.is_some() {
-        qb.push_sql(
-            r#"
-    INNER JOIN GeoIndex ON Asset.asset_id = GeoIndex.asset_id
-    AND ? <= GeoIndex.lat_min AND GeoIndex.lat_max <= ?
-    AND ? <= GeoIndex.lon_min AND GeoIndex.lon_max <= ?
-    AND GeoIndex.is_hidden = 0
-    "#,
+    use schema::{
+        Asset, AssetFile, GeoIndex, ImageFile, ImageRepresentationsJson, TimelineItem, VideoFile,
+    };
+    let mut query = TimelineItem::table
+        .inner_join(Asset::table)
+        .inner_join(AssetFile::table.on(Asset::rep_file_id.eq(AssetFile::file_id)))
+        .inner_join(GeoIndex::table)
+        .left_outer_join(VideoFile::table.on(VideoFile::file_id.eq(AssetFile::file_id)))
+        .left_outer_join(ImageFile::table.on(ImageFile::file_id.eq(AssetFile::file_id)))
+        .left_outer_join(
+            ImageRepresentationsJson::table
+                .on(ImageRepresentationsJson::file_id.eq(ImageFile::file_id)),
+        )
+        .order_by(timeline_order_by())
+        .filter(Asset::is_hidden.eq(0))
+        .into_boxed();
+    if let Some(bbox) = geo_bbox {
+        query = query.filter(geo_index_in_bbox(bbox));
+    }
+    if let Some((range_start, range_end)) = section_idx_range {
+        query = query.filter(
+            TimelineItem::section_idx
+                .ge(range_start.0)
+                .and(TimelineItem::section_idx.le(range_end.0)),
         );
     }
-    qb.push_sql(
-        r#"
-    LEFT JOIN ImageFile ON ImageFile.file_id = AssetFile.file_id
-    LEFT JOIN VideoFile ON VideoFile.file_id = AssetFile.file_id
-    LEFT JOIN (
-        SELECT ImageRepresentation.file_id
-        , json_group_array(
-            json_object(
-                'id', CAST(ImageRepresentation.image_repr_id AS TEXT)
-                , 'format', ImageRepresentation.format_name
-                , 'width', ImageRepresentation.width
-                , 'height', ImageRepresentation.height
-                , 'size', ImageRepresentation.file_size
-            )
-        ) AS image_representations
-        FROM ImageRepresentation
-        GROUP BY ImageRepresentation.file_id
-    ) json_sub ON json_sub.file_id = AssetFile.file_id
-    "#,
-    );
-    if section_idx_range.is_some() {
-        qb.push_sql(
-            r#"
-    WHERE
-    ? <= TimelineItem.section_idx AND TimelineItem.section_idx <= ?
-    "#,
-        );
-    }
-    qb.push_sql(
-        r#"
-    ORDER BY TimelineItem.section_idx ASC
-    , TimelineItem.sort_date DESC
-    , TimelineItem.taken_date DESC
-    , TimelineItem.segment_id
-    , TimelineItem.series_id
-    , TimelineItem.group_id DESC
-    , TimelineItem.asset_id;
-    "#,
-    );
-    let query = sql_query(qb.finish()).into_boxed();
-    let query = if let Some(bbox) = geo_bbox {
-        query
-            .bind::<diesel::sql_types::Double, _>(bbox.lat_min)
-            .bind::<diesel::sql_types::Double, _>(bbox.lat_max)
-            .bind::<diesel::sql_types::Double, _>(bbox.lon_min)
-            .bind::<diesel::sql_types::Double, _>(bbox.lon_max)
-    } else {
-        query
-    };
-    let query = if let Some((min_idx, max_idx)) = section_idx_range {
-        query
-            .bind::<diesel::sql_types::BigInt, _>(min_idx.0)
-            .bind::<diesel::sql_types::BigInt, _>(max_idx.0)
-    } else {
-        query
-    };
-
     let query_start = Instant::now();
-    let rows: Vec<(RowTimelineSegmentInSection, ImageReprColumn)> = query
+    let rows: Vec<(RowTimelineSegmentInSection, Option<String>)> = query
+        .select((
+            RowTimelineSegmentInSection::as_select(),
+            ImageRepresentationsJson::image_representations.nullable(),
+        ))
         .load(conn)
         .wrap_err("error querying timeline items in section")?;
     let query_elapsed = query_start.elapsed();
@@ -467,7 +452,7 @@ fn get_segments_in_section_impl(
                     first_row = Some(row.clone());
                 }
                 let asset_base: model::AssetBase = row.asset.try_into()?;
-                let (sp, extra) = match (row.image_file, row.video_file, image_repr_json.image_representations) {
+                let (sp, extra) = match (row.image_file, row.video_file, image_repr_json) {
                     (Some(image), None, image_repr_json) => {
                         let sp =AssetSpe::Image(Image {
                             file_id: FileId(row.asset_file.file_id),

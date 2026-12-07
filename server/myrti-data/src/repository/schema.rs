@@ -1,4 +1,7 @@
-use crate::repository::schema_config;
+use crate::repository::{
+    schema::{Asset::rep_file_id, TimelineMonth::start_of_month},
+    schema_config,
+};
 
 diesel::table! {
     Album (album_id) {
@@ -242,6 +245,7 @@ diesel::table! {
         segment_id -> Integer,
         segment_split_idx -> Nullable<Integer>,
         is_dirty -> Integer,
+        start_of_month -> BigInt,
     }
 }
 
@@ -264,7 +268,15 @@ diesel::table! {
         lat_max -> Double,
         lon_min -> Double,
         lon_max -> Double,
+        rep_file_id -> BigInt,
         is_hidden -> Integer,
+    }
+}
+
+diesel::view! {
+    ImageRepresentationsJson {
+        file_id -> BigInt,
+        image_representations -> Text,
     }
 }
 
@@ -280,11 +292,14 @@ diesel::joinable!(AudioRepresentation -> VideoFile (file_id));
 diesel::joinable!(DuplicateFile -> AssetFile (file_id));
 diesel::joinable!(DuplicateFile -> AssetRootDir (root_dir_id));
 diesel::joinable!(ImageRepresentation -> ImageFile (file_id));
+diesel::joinable!(TimelineItem -> Asset (asset_id));
 diesel::joinable!(TimelineGroupItem -> TimelineGroup (group_id));
 diesel::joinable!(VideoRepresentation -> VideoFile (file_id));
 diesel::joinable!(DeletedAutoAssetSeries -> Asset (asset_id));
 diesel::joinable!(AssetsInTimelineGroup -> Asset (asset_id));
 diesel::joinable!(AssetsInTimelineGroup -> TimelineGroup (group_id));
+diesel::joinable!(GeoIndex -> Asset (asset_id));
+diesel::joinable!(GeoIndex -> TimelineItem (asset_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
     Album,
@@ -309,6 +324,8 @@ diesel::allow_tables_to_appear_in_same_query!(
     VideoFile,
     TimelineItem,
     AssetsInTimelineGroup,
+    GeoIndex,
+    ImageRepresentationsJson,
     schema_config::AcceptableVideoCodec,
     schema_config::AcceptableAudioCodec,
     schema_config::VideoQualityLadder,

@@ -6,13 +6,12 @@ use axum::{
 use chrono::{DateTime, Utc};
 use eyre::{Context, Result, eyre};
 use serde::{Deserialize, Serialize};
-use tower_http::ServiceExt;
 use tracing::instrument;
 use utoipa::{IntoParams, ToSchema};
 
 use myrti_data::{
     db::PooledDbConn,
-    repository::timeline::{AssetsInTimeline, GeoBbox, TimelineSegmentType},
+    repository::timeline::{AssetsInTimeline, TimelineSegmentType},
 };
 use myrti_data::{interact, model, repository};
 
@@ -58,6 +57,7 @@ pub struct TimelineSection {
     pub id: TimelineSectionId,
     pub num_assets: i32,
     pub total_normalized_width: f64,
+    pub digest: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -65,7 +65,7 @@ pub struct TimelineSection {
 pub struct TimelineMonthSlice {
     pub year: i32,
     pub month: i32,
-    pub num_assets: i32,
+    pub num_assets: i64,
     pub total_normalized_width: f64,
 }
 
@@ -117,6 +117,7 @@ pub async fn get_timeline_sections(
         id: TimelineSectionId(section.id.0.to_string()),
         num_assets: section.num_assets,
         total_normalized_width: section.total_normalized_width,
+        digest: format!("{:x}", section.digest),
     })
     .collect();
     let section_months: Vec<Vec<TimelineMonthSlice>> =
@@ -244,13 +245,35 @@ pub async fn get_timeline_segments(
     Ok(Json(TimelineSegmentsResponse { segments }))
 }
 
-#[derive(Debug, Clone, Deserialize, ToSchema, IntoParams)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, IntoParams)]
 #[serde(rename_all = "camelCase")]
-pub struct GetSectionsInBboxQuery {
+pub struct GeoBbox {
     pub lat_min: f64,
     pub lat_max: f64,
     pub lon_min: f64,
     pub lon_max: f64,
+}
+
+impl From<GeoBbox> for repository::timeline::GeoBbox {
+    fn from(value: GeoBbox) -> Self {
+        Self {
+            lat_min: value.lat_min,
+            lat_max: value.lat_max,
+            lon_min: value.lon_min,
+            lon_max: value.lon_max,
+        }
+    }
+}
+
+impl From<repository::timeline::GeoBbox> for GeoBbox {
+    fn from(value: repository::timeline::GeoBbox) -> Self {
+        Self {
+            lat_min: value.lat_min,
+            lat_max: value.lat_max,
+            lon_min: value.lon_min,
+            lon_max: value.lon_max,
+        }
+    }
 }
 
 #[utoipa::path(
@@ -260,21 +283,16 @@ pub struct GetSectionsInBboxQuery {
         (status = 200, body=TimelineSectionsResponse)
     ),
     params(
-        ("bbox" = GetSectionsInBboxQuery, Query,),
+        ("bbox" = GeoBbox, Query,),
     ),
 )]
 #[tracing::instrument(level = "debug", fields(request = true), skip(app_state))]
 pub async fn get_sections_in_geo_bbox(
-    Query(query): Query<GetSectionsInBboxQuery>,
+    Query(query): Query<GeoBbox>,
     State(app_state): State<SharedState>,
 ) -> ApiResult<Json<TimelineSectionsResponse>> {
     let conn = app_state.pool.get().await?;
-    let bbox = GeoBbox {
-        lat_min: query.lat_min,
-        lat_max: query.lat_max,
-        lon_min: query.lon_min,
-        lon_max: query.lon_max,
-    };
+    let bbox = repository::timeline::GeoBbox::from(query);
     let bbox2 = bbox.clone();
     let sections: Vec<TimelineSection> = interact!(conn, move |conn| {
         repository::timeline::get_sections_in_geo_bbox(conn, &bbox2)
@@ -285,6 +303,7 @@ pub async fn get_sections_in_geo_bbox(
         id: TimelineSectionId(section.id.0.to_string()),
         num_assets: section.num_assets,
         total_normalized_width: section.total_normalized_width,
+        digest: format!("{:x}", section.digest),
     })
     .collect();
     // FIXME: factor out copy paste with regular sections endpoint
@@ -353,7 +372,7 @@ pub async fn get_segments_in_geo_bbox(
     State(app_state): State<SharedState>,
 ) -> ApiResult<Json<TimelineSegmentsResponse>> {
     let conn = app_state.pool.get().await?;
-    let bbox = GeoBbox {
+    let bbox = repository::timeline::GeoBbox {
         lat_min: query.lat_min,
         lat_max: query.lat_max,
         lon_min: query.lon_min,

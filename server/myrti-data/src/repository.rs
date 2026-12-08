@@ -23,7 +23,7 @@ pub(crate) mod util;
 
 pub fn startup_delete_stale_rows(conn: &mut DbConn) -> Result<()> {
     use diesel::prelude::*;
-    use schema::{AudioRepresentation, GhiSegmentCache, VideoRepresentation};
+    use schema::{AudioRepresentation, DashSegmentCache, VideoRepresentation};
 
     let video_reprs_deleted = diesel::delete(
         VideoRepresentation::table.filter(VideoRepresentation::created_status.eq(0)),
@@ -38,9 +38,9 @@ pub fn startup_delete_stale_rows(conn: &mut DbConn) -> Result<()> {
     .wrap_err("error deleting stale AudioRepresentation rows")?;
 
     let ghi_cache_deleted =
-        diesel::delete(GhiSegmentCache::table.filter(GhiSegmentCache::status.eq(0)))
+        diesel::delete(DashSegmentCache::table.filter(DashSegmentCache::status.eq(0)))
             .execute(conn)
-            .wrap_err("error deleting stale GhiSegmentCache rows")?;
+            .wrap_err("error deleting stale DashSegmentCache rows")?;
     tracing::debug!(%video_reprs_deleted, %audio_reprs_deleted, %ghi_cache_deleted, "deleted stale rows");
     Ok(())
 }

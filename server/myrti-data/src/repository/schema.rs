@@ -72,7 +72,7 @@ diesel::table! {
         video_duration_ms -> Nullable<BigInt>,
         audio_codec_name -> Nullable<Text>,
         original_streaming -> Nullable<Integer>,
-        ghi_disabled -> Integer,
+        dash_index_disabled -> Integer,
         original_streaming_state -> Nullable<Integer>,
         max_iframe_interval -> Nullable<Integer>,
         frame_rate_num -> Nullable<Integer>,
@@ -250,8 +250,8 @@ diesel::table! {
 }
 
 diesel::table! {
-    GhiSegmentCache (ghi_cache_id) {
-        ghi_cache_id -> BigInt,
+    DashSegmentCache (dash_cache_id) {
+        dash_cache_id -> BigInt,
         file_id -> BigInt,
         file_name -> Text,
         size -> Nullable<BigInt>,

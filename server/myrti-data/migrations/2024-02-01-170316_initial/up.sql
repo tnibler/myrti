@@ -140,12 +140,12 @@ CREATE TABLE VideoFile (
   -- 3: video+audio
   , original_streaming INTEGER
     CONSTRAINT enum_original_streaming CHECK(original_streaming IN (0, 1, 2, 3))
-  , ghi_disabled INTEGER NOT NULL
-    CONSTRAINT bool_ghi_disabled CHECK(ghi_disabled IN (0, 1))
+  , dash_index_disabled INTEGER NOT NULL
+    CONSTRAINT bool_dash_index_disabled CHECK(dash_index_disabled IN (0, 1))
   -- NULL: unknown
-  -- 0: GHI index not created or DASH segmenter not run
-  -- 1: GHI created
-  -- 2: DASH segmented
+  -- 0: DASH index not created, segmenter not run
+  -- 1: DASH index created
+  -- 2: regular DASH segmented
   , original_streaming_state INTEGER
     CONSTRAINT enum_original_streaming_state CHECK(original_streaming_state IN (NULL, 0, 1))
   -- interval in milliseconds
@@ -159,8 +159,8 @@ CREATE TABLE VideoFile (
       ELSE 1
     END
     AND CASE
-      WHEN original_streaming_state IS 1 THEN ghi_disabled IS 0
-      WHEN original_streaming_state IS 2 THEN ghi_disabled IS 1
+      WHEN original_streaming_state IS 1 THEN dash_index_disabled IS 0
+      WHEN original_streaming_state IS 2 THEN dash_index_disabled IS 1
       ELSE 1
     END
   )
@@ -333,8 +333,8 @@ CREATE TABLE TimelineGroupItem (
   , FOREIGN KEY (group_id) REFERENCES TimelineGroup(timeline_group_id)
 ) STRICT;
 
-CREATE TABLE GhiSegmentCache (
-  ghi_cache_id INTEGER PRIMARY KEY NOT NULL
+CREATE TABLE DashSegmentCache (
+  dash_cache_id INTEGER PRIMARY KEY NOT NULL
   , file_id INTEGER NOT NULL
   , file_name TEXT NOT NULL
   , size INTEGER
@@ -350,13 +350,13 @@ CREATE TABLE GhiSegmentCache (
   , FOREIGN KEY (file_id) REFERENCES VideoFile(file_id)
 ) STRICT;
 
-CREATE TRIGGER GhiSegmentCache_Update_Accessed
+CREATE TRIGGER DashSegmentCache_Update_Accessed
 AFTER UPDATE OF accessed_at
-ON GhiSegmentCache
+ON DashSegmentCache
 BEGIN
-  UPDATE GhiSegmentCache SET accessed_at = (unixepoch())
-  WHERE GhiSegmentCache.file_id = NEW.file_id
-  AND GhiSegmentCache.file_name = NEW.file_name;
+  UPDATE DashSegmentCache SET accessed_at = (unixepoch())
+  WHERE DashSegmentCache.file_id = NEW.file_id
+  AND DashSegmentCache.file_name = NEW.file_name;
 END;
 
 -- =================== Configuration =======================
@@ -393,4 +393,4 @@ CREATE INDEX index_timelinegroupitem_group ON TimelineGroupItem(group_id);
 CREATE INDEX index_timelinegroupitem_series ON TimelineGroupItem(series_id);
 CREATE INDEX index_imagerepresentation_file_id ON ImageRepresentation(file_id);
 CREATE INDEX index_videorepresentation_file_id ON VideoRepresentation(file_id);
-CREATE INDEX index_ghicache_file_id_name ON GhiSegmentCache(file_id, file_name);
+CREATE INDEX index_dashcache_file_id_name ON DashSegmentCache(file_id, file_name);

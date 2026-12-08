@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-
 use camino::Utf8PathBuf as PathBuf;
 use chrono::FixedOffset;
 use diesel::prelude::*;
@@ -135,7 +134,7 @@ pub struct DbVideoFile {
     pub audio_codec_name: Option<String>,
     pub original_streaming: Option<IsOriginalStreamable>,
     pub original_streaming_state: Option<i32>,
-    pub ghi_disabled: i32,
+    pub dash_index_disabled: i32,
     pub max_iframe_interval: Option<i32>,
     pub frame_rate_num: Option<i32>,
     pub frame_rate_denom: Option<i32>,
@@ -218,7 +217,7 @@ impl TryFrom<DbVideoFile> for Video {
             max_iframe_interval: value.max_iframe_interval,
             original_streaming: match (
                 value.original_streaming,
-                value.ghi_disabled,
+                value.dash_index_disabled,
                 value.original_streaming_state,
             ) {
                 (Some(s), 1, Some(done)) if done == 0 || done == 2 => Some(OriginalStreaming {
@@ -240,7 +239,7 @@ impl TryFrom<DbVideoFile> for Video {
                     ));
                 }
             },
-            ghi_disabled: value.ghi_disabled != 0,
+            ghi_disabled: value.dash_index_disabled != 0,
             frame_rate: value.frame_rate_num.zip(value.frame_rate_denom),
         })
     }
@@ -304,7 +303,7 @@ pub struct DbInsertVideoFile<'a> {
     pub video_duration_ms: Option<i64>,
     pub audio_codec_name: Option<Cow<'a, str>>,
     pub original_streaming: Option<IsOriginalStreamable>,
-    pub ghi_disabled: i32,
+    pub dash_index_disabled: i32,
     pub original_streaming_state: Option<i32>,
     pub max_iframe_interval: Option<i32>,
     pub frame_rate_num: Option<i32>,

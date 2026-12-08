@@ -405,7 +405,7 @@ pub fn create_asset(conn: &mut DbConn, create_asset: CreateAsset) -> Result<Asse
                             .map(Cow::Borrowed),
                         original_streaming: None,
                         original_streaming_state: None,
-                        ghi_disabled: 0,
+                        dash_index_disabled: 0,
                         max_iframe_interval: create_asset_video.max_iframe_interval,
                         frame_rate_num: create_asset_video.frame_rate.map(|(num, _)| num),
                         frame_rate_denom: create_asset_video.frame_rate.map(|(_, denom)| denom),
@@ -831,7 +831,7 @@ pub fn set_asset_ghi_disabled(
     conn.immediate_transaction(|conn| {
         let n_affected = diesel::update(VideoFile::table.find(file_id.0))
             .set((
-                VideoFile::ghi_disabled.eq(i32::from(ghi_disabled)),
+                VideoFile::dash_index_disabled.eq(i32::from(ghi_disabled)),
                 VideoFile::original_streaming_state.eq(diesel::dsl::case_when(
                     VideoFile::original_streaming.is_null(),
                     None::<i32>,
@@ -839,11 +839,11 @@ pub fn set_asset_ghi_disabled(
                 .otherwise(i32::from(false))),
             ))
             .execute(conn)
-            .context("error updating columns VideoFile.ghi_disabled")?;
+            .context("error updating columns VideoFile.dash_index_disabled")?;
         if n_affected == 1 {
             Ok(())
         } else {
-            Err(eyre!("error updating column VideoFile.ghi_disabled"))
+            Err(eyre!("error updating column VideoFile.dash_index_disabled"))
         }
     })
 }
@@ -883,7 +883,7 @@ pub fn set_asset_original_streamable_done(
         let n_affected = diesel::update(VideoFile::table.find(file_id.0))
             .set(
                 VideoFile::original_streaming_state.eq(diesel::dsl::case_when(
-                    VideoFile::ghi_disabled.eq(0),
+                    VideoFile::dash_index_disabled.eq(0),
                     Some(if is_done { 1 } else { 0 }),
                 )
                 .otherwise(Some(if is_done { 2 } else { 0 }))),

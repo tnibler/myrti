@@ -157,27 +157,38 @@ async fn run_scheduler(
                 _ = reindex_interval.tick() => {
                     reindex_tx.send(()).await.unwrap();
                 }
+                else => {
+                    break;
+                }
             }
         }
     });
     loop {
         tokio::select! {
-            _ = reindex_rx.recv(), if !sched.waiting_for_shutdown => {
+            Some(_) = reindex_rx.recv() => {
+                if sched.waiting_for_shutdown {
+                    continue;
+                }
                 if let Err(err) = reindex_all(&sched.db_pool, &sched.indexing_actor).await {
                     tracing::error!(?err, "Error reindexing asset roots");
                 }
             }
-            _ = check_disk_rx.recv(), if !sched.waiting_for_shutdown && have_written_to_disk => {
-                have_written_to_disk = false;
-                let data_dir_path = sched.config.lock().unwrap().data_dir.path.clone();
-                match is_disk_almost_full(&data_dir_path).await {
-                    Ok(false) => {}
-                    Ok(true) => {
-                        tracing::warn!("Disk almost full, pausing processing");
-                        sched.handle_message(SchedulerMessage::PauseAllProcessing).await;
-                    }
-                    Err(err) => {
-                        tracing::warn!(?err, "error checking disk usage");
+            Some(_) = check_disk_rx.recv() => {
+                if sched.waiting_for_shutdown {
+                    continue;
+                }
+                if have_written_to_disk {
+                    have_written_to_disk = false;
+                    let data_dir_path = sched.config.lock().unwrap().data_dir.path.clone();
+                    match is_disk_almost_full(&data_dir_path).await {
+                        Ok(false) => {}
+                        Ok(true) => {
+                            tracing::warn!("Disk almost full, pausing processing");
+                            sched.handle_message(SchedulerMessage::PauseAllProcessing).await;
+                        }
+                        Err(err) => {
+                            tracing::warn!(?err, "error checking disk usage");
+                        }
                     }
                 }
             }

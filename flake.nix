@@ -185,7 +185,6 @@
           sqlite
           shellcheck
           litecli
-          yt-dlp
         ];
 
         hardeningDisable = ["fortify"];

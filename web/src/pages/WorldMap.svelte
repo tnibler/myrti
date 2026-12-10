@@ -1,8 +1,8 @@
 <script lang="ts">
-  import maplibregl from 'maplibre-gl';
+  import * as maplibregl from 'maplibre-gl';
   import 'maplibre-gl/dist/maplibre-gl.css';
+  import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
   import { path, url } from 'elegua';
-  import { Protocol } from 'pmtiles';
   import { onMount } from 'svelte';
   import { layers, namedFlavor } from '@protomaps/basemaps';
   import Marker from '@lib/map/Marker.svelte';
@@ -86,8 +86,7 @@
 
   const maxZoom = 12;
   onMount(() => {
-    let protocol = new Protocol();
-    maplibregl.addProtocol('pmtiles', protocol.tile);
+    maplibregl.setWorkerUrl(workerUrl);
     const map_ = new maplibregl.Map({
       container: 'mapContainer', // container id
       style: {
@@ -97,9 +96,10 @@
         sources: {
           protomaps: {
             type: 'vector',
-            url: `pmtiles:///static/map.pmtiles`,
+            url: '/api/map/tiles',
             attribution:
               '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org">OpenStreetMap</a>',
+            sparse: true,
           },
           assets: {
             type: 'geojson',

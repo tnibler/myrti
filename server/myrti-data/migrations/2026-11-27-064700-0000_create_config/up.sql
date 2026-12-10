@@ -38,3 +38,5 @@ CREATE TABLE DisableVideoTranscodingGlob(
 
 CREATE UNIQUE INDEX index_unique_disable_video_transcoding_globs_all_roots ON DisableVideoTranscodingGlob(pattern)
 WHERE root_dir_id IS NULL;
+
+INSERT INTO DisableVideoTranscodingGlob(pattern, is_include, kind) VALUES ('*', 0, 1);

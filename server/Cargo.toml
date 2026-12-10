@@ -26,6 +26,12 @@ eyre = "0.6.8"
 futures = "0.3.28"
 itertools = "0.11.0"
 
+diesel = { version = "2.4.0", features = ["sqlite", "returning_clauses_for_sqlite_3_35"] }
+diesel_migrations = { version = "2.1.0", features = ["sqlite"] }
+libsqlite3-sys = { version = "0.40.0", features = ["bundled"] }
+deadpool-diesel = { version = "0.7.0", features = ["sqlite", "tracing", "serde"] }
+deadpool = { version = "0.13.1", features = ["rt_tokio_1"] }
+
 [workspace.metadata.crane]
 name = "myrti-workspace"
 

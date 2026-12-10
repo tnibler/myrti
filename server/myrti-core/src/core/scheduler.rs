@@ -8,12 +8,13 @@ use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 use tracing::instrument;
 
-use myrti_data::db::{DbPool, PooledDbConn};
+use myrti_data::db::{self, DbPool, PooledDbConn};
 use myrti_data::model::{AssetId, AssetRootDirId, AssetSpe, FileId};
 use myrti_data::{interact, repository};
 
 use crate::core::image_processor::{ImageJob, ImageJobProcessor, ImageJobResult};
 use crate::core::job_control::{JobError, JobId};
+use crate::core::map_tiles::{MapTiles, MapTilesDownloader};
 use crate::core::video_processor::{VideoJob, VideoJobProcessor, VideoJobResult};
 use crate::{
     actor::indexing::{IndexingActorHandle, MsgFromIndexing},
@@ -76,17 +77,20 @@ struct Scheduler {
 
     actor_states: [ActorState; Actors::COUNT],
 
+    map_tile_downloader: MapTilesDownloader,
     indexing_actor: IndexingActorHandle,
     image_proc: ImageJobProcessor,
     video_proc: VideoJobProcessor,
     dropped_image_jobs: bool,
     dropped_video_jobs: bool,
+    recheck_map_tiles: bool,
 }
 
 impl SchedulerHandle {
     pub fn new(
         db_pool: DbPool,
         storage: Storage,
+        map_tiles: MapTiles,
         config: Arc<Mutex<Config>>,
     ) -> (Self, broadcast::Receiver<MessageFromScheduler>) {
         let (from_us_send, from_us_recv) = broadcast::channel(100);
@@ -109,6 +113,8 @@ impl SchedulerHandle {
             config.clone(),
         );
 
+        let map_tile_downloader = MapTilesDownloader::new(db_pool.clone(), map_tiles);
+
         let (send, recv) = mpsc::channel(1000);
         let sched = Scheduler {
             db_pool,
@@ -117,11 +123,13 @@ impl SchedulerHandle {
             waiting_for_shutdown: false,
             from_scheduler_send: from_us_send,
             actor_states: Default::default(),
+            map_tile_downloader,
             indexing_actor: indexing_actor.clone(),
             image_proc,
             video_proc,
             dropped_image_jobs: false,
             dropped_video_jobs: false,
+            recheck_map_tiles: false,
         };
         tokio::spawn(run_scheduler(sched, recv, from_indexing_recv));
         (Self { send }, from_us_recv)
@@ -230,6 +238,18 @@ async fn run_scheduler(
                     }
                 }
             }
+            Some(join_result) = sched.map_tile_downloader.join_set.join_next() => {
+                have_written_to_disk = true;
+                match join_result {
+                    Ok(result) => {
+                        sched.on_map_download_result(result).await;
+                    },
+                    Err(join_err) => {
+                        have_written_to_disk = true;
+                        tracing::error!(%join_err);
+                    }
+                }
+            }
             else => {
                 break;
             }
@@ -295,6 +315,9 @@ impl Scheduler {
 
     async fn on_new_asset_indexed(&mut self, asset_id: AssetId) -> Result<()> {
         let mut conn = self.db_pool.get().await.unwrap();
+        if self.config.lock().unwrap().auto_download_maps {
+            self.recheck_map_tiles = !self.map_tile_downloader.start_download_tiles_task();
+        }
         let asset = interact!(conn, move |conn| repository::asset::get_asset(
             conn, asset_id
         ))
@@ -407,9 +430,25 @@ impl Scheduler {
         Ok(())
     }
 
+    async fn on_map_download_result(&mut self, result: Result<usize>) {
+        match result {
+            Ok(n_downloaded) => {
+                tracing::info!("Downloaded {n_downloaded} map tiles");
+                let auto_download = self.config.lock().unwrap().auto_download_maps;
+                if self.recheck_map_tiles && auto_download {
+                    self.map_tile_downloader.start_download_tiles_task();
+                }
+                self.recheck_map_tiles = false;
+            }
+            Err(err) => {
+                tracing::warn!(?err, "Error downloading map tiles");
+            }
+        }
+    }
+
     async fn handle_message(&mut self, msg: SchedulerMessage) {
         if self.waiting_for_shutdown {
-            tracing::trace!(?msg, "waiting for shutdown, ignoring");
+            tracing::debug!(?msg, "waiting for shutdown, ignoring");
             return;
         }
         match msg {
@@ -551,6 +590,7 @@ impl Scheduler {
                         .expect("receiver must be alive");
                     self.image_proc.shutdown();
                     self.video_proc.shutdown();
+                    self.map_tile_downloader.cancel();
                 } else {
                     tracing::debug!(
                         "Already waiting for shutdown, received another shutdown message"
@@ -602,6 +642,9 @@ impl Scheduler {
         // for album_thumb in album_thumbnails_required {
         //     let _ = self.thumbnail_actor.msg_create_album_thumbnail(album_thumb);
         // }
+        if self.config.lock().unwrap().auto_download_maps {
+            self.map_tile_downloader.start_download_tiles_task();
+        }
 
         drop(conn);
     }

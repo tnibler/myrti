@@ -1,8 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use myrti_core::{
-    config::Config,
-    core::{scheduler::SchedulerHandle, storage::Storage},
+    config::Config, core::{map_tiles::MapTiles, scheduler::SchedulerHandle, storage::Storage},
 };
 use myrti_data::db::DbPool;
 use tokio_util::task::TaskTracker;
@@ -14,6 +13,7 @@ pub struct AppState {
     /// Misc short lived tasks
     pub task_tracker: TaskTracker,
     pub config: Arc<Mutex<Config>>,
+    pub map_tiles: MapTiles,
 }
 
 pub type SharedState = Arc<AppState>;

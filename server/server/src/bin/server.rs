@@ -22,10 +22,7 @@ use tracing::{Level, info};
 use tracing_error::ErrorLayer;
 use tracing_subscriber::{EnvFilter, filter::LevelFilter, fmt::format::FmtSpan, prelude::*};
 
-use myrti_core::core::{
-    scheduler::{MessageFromScheduler, SchedulerMessage},
-    storage::Storage,
-};
+use myrti_core::core::{scheduler::SchedulerMessage, storage::Storage};
 
 #[cfg(not(target_env = "msvc"))]
 #[global_allocator]
@@ -156,7 +153,6 @@ async fn main() -> Result<()> {
         .transpose()?
         .unwrap_or("127.0.0.1".parse().expect("is a valid address"));
     let port = args.port.unwrap_or(3000);
-    let pmtiles_path = data_dir.join("map.pmtiles");
     let storage = Storage::new(data_dir);
     let Server {
         app,
@@ -191,27 +187,25 @@ async fn main() -> Result<()> {
         .await
         .expect("scheduler must be alive");
 
-    let app = app
-        .nest_service("/static/map.pmtiles", ServeFile::new(&pmtiles_path))
-        .layer(
-            ServiceBuilder::new()
-                .set_x_request_id(MakeRequestUuid)
-                .layer(
-                    TraceLayer::new_for_http()
-                        .make_span_with(
-                            DefaultMakeSpan::new()
-                                .level(Level::TRACE)
-                                .include_headers(false),
-                        )
-                        .on_request(())
-                        .on_response(
-                            DefaultOnResponse::new()
-                                .level(Level::TRACE)
-                                .include_headers(false),
-                        )
-                        .on_failure(DefaultOnFailure::new().level(Level::ERROR)),
-                ),
-        );
+    let app = app.layer(
+        ServiceBuilder::new()
+            .set_x_request_id(MakeRequestUuid)
+            .layer(
+                TraceLayer::new_for_http()
+                    .make_span_with(
+                        DefaultMakeSpan::new()
+                            .level(Level::TRACE)
+                            .include_headers(false),
+                    )
+                    .on_request(())
+                    .on_response(
+                        DefaultOnResponse::new()
+                            .level(Level::TRACE)
+                            .include_headers(false),
+                    )
+                    .on_failure(DefaultOnFailure::new().level(Level::ERROR)),
+            ),
+    );
     let app = match args.serve_static.as_deref() {
         Some(static_path) => {
             tracing::debug!(?static_path, "serving static files");
@@ -240,13 +234,16 @@ async fn main() -> Result<()> {
     info!("Waiting for shutdown...");
     task_tracker.wait().await;
     loop {
+        tracing::debug!("recv scheduler");
         let received = scheduler_recv.recv().await;
         match received {
             Err(RecvError::Closed) => break,
             Err(err) => {
                 tracing::error!(?err);
             }
-            Ok(_msg) => {}
+            Ok(_msg) => {
+                tracing::debug!(?_msg);
+            }
         }
     }
     myrti_core::processing::image::vips_teardown();

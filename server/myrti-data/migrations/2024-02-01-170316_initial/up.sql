@@ -40,8 +40,18 @@ CREATE TABLE Asset (
   -- latitude and longitude are stored multiplied by 1e9
   , gps_latitude INTEGER
   , gps_longitude INTEGER
-  , gps_lat_float REAL GENERATED ALWAYS AS (CAST(gps_latitude AS REAL) * 1E-9) VIRTUAL
-  , gps_lon_float REAL GENERATED ALWAYS AS (CAST(gps_longitude AS REAL) * 1E-9) VIRTUAL
+  , gps_lat_float REAL GENERATED ALWAYS AS (
+      CASE WHEN gps_latitude IS NOT NULL 
+        THEN CAST(gps_latitude AS REAL) * 1E-9
+        ELSE NULL
+      END
+    ) VIRTUAL
+  , gps_lon_float REAL GENERATED ALWAYS AS (
+      CASE WHEN gps_longitude IS NOT NULL 
+        THEN CAST(gps_longitude AS REAL) * 1E-9
+        ELSE NULL
+      END
+    ) VIRTUAL
   -- 0: coordinates from EXIF data, or null if there aren't any
   -- 1: coordinates set by user, can be null if manually cleared
   , gps_source INTEGER NOT NULL

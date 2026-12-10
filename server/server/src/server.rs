@@ -6,12 +6,13 @@ use eyre::{Context, Result};
 use myrti_core::{
     config::Config,
     core::{
+        map_tiles::MapTiles,
         scheduler::{MessageFromScheduler, SchedulerHandle},
         storage::Storage,
     },
 };
 use myrti_data::{
-    db::{self, DbPool},
+    db::{self, DbPool, InteractExt},
     interact,
     model::{self, AssetRootDir},
     repository,
@@ -61,15 +62,28 @@ pub async fn make_app(
         .await
         .wrap_err("error setting up database")?;
     store_asset_roots_from_config(config_dir, &config.lock().unwrap(), &pool).await?;
-    for subdir in ["thumb", "dash", "image"] {
+    for subdir in ["thumb", "dash", "image", "map"] {
         let path = config.lock().unwrap().data_dir.path.join(&subdir);
         tokio::fs::create_dir_all(path)
             .await
             .wrap_err("error creating subdirectory in data directory")?;
     }
 
-    let (scheduler, scheduler_recv) =
-        SchedulerHandle::new(pool.clone(), storage.clone(), config.clone());
+    let map_db_path = config
+        .lock()
+        .unwrap()
+        .data_dir
+        .path
+        .join("map")
+        .join("tiles.db");
+    let map_tiles = MapTiles::new(map_db_path.as_str()).await?;
+
+    let (scheduler, scheduler_recv) = SchedulerHandle::new(
+        pool.clone(),
+        storage.clone(),
+        map_tiles.clone(),
+        config.clone(),
+    );
     let task_tracker = TaskTracker::new();
     let shared_state: SharedState = Arc::new(AppState {
         pool: pool.clone(),
@@ -77,6 +91,7 @@ pub async fn make_app(
         scheduler: scheduler.clone(),
         task_tracker: task_tracker.clone(),
         config,
+        map_tiles,
     });
     let cors = CorsLayer::new()
         // allow `GET` and `POST` when accessing the resource

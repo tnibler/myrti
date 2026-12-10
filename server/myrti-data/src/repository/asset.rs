@@ -4,6 +4,7 @@ use camino::Utf8Path as Path;
 use chrono::Utc;
 use diesel::connection::SimpleConnection;
 use diesel::dsl::update;
+use diesel::sql_types::{BigInt, Integer};
 use diesel::{insert_into, prelude::*};
 use eyre::{Context, Result, eyre};
 use itertools::Itertools;
@@ -24,6 +25,7 @@ use crate::model::{
 use crate::repository::db_entity::{
     DbAssetFile, DbImageFile, DbInsertAssetFile, DbInsertVideoFile, DbVideoFile,
 };
+use crate::repository::timeline::GeoBbox;
 
 pub fn get_asset(conn: &mut DbConn, id: AssetId) -> Result<Asset> {
     use schema::{Asset, AssetFile};
@@ -992,4 +994,104 @@ pub fn get_video_mp4_rotation_metadata(conn: &mut DbConn, file_id: FileId) -> Re
         .get_result(conn).optional()
         .wrap_err("Error querying VideoFile rotation metadata")?;
     Ok(rotation.map(|r| r.rotation))
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn get_assets_bounding_box(conn: &mut DbConn) -> Result<Option<GeoBbox>> {
+    use diesel::dsl::{max, min};
+    use schema::Asset;
+    let row: (Option<i64>, Option<i64>, Option<i64>, Option<i64>) = Asset::table
+        .filter(
+            Asset::gps_latitude
+                .is_not_null()
+                .and(Asset::gps_longitude.is_not_null())
+                .and(Asset::gps_latitude.ne(0).or(Asset::gps_longitude.ne(0))),
+        )
+        .select((
+            min(Asset::gps_latitude),
+            max(Asset::gps_latitude),
+            min(Asset::gps_longitude),
+            max(Asset::gps_longitude),
+        ))
+        .get_result(conn)
+        .wrap_err("error querying Asset geotag bounds")?;
+    match row {
+        (Some(lat_min), Some(lat_max), Some(lon_min), Some(lon_max)) => Ok(Some(GeoBbox {
+            lat_min: lat_min as f64 * 1e-9,
+            lat_max: lat_max as f64 * 1e-9,
+            lon_min: lon_min as f64 * 1e-9,
+            lon_max: lon_max as f64 * 1e-9,
+        })),
+        (None, None, None, None) => Ok(None),
+        columns => {
+            tracing::error!(?columns);
+            return Err(eyre!(
+                "illegal result row: min/max lat/lon must be all non-null or all null"
+            ));
+        }
+    }
+}
+
+pub fn get_asset_webmercator_tiles(conn: &mut DbConn, zoom: u8) -> Result<Vec<(u32, u32)>> {
+    #[derive(Copy, Clone, QueryableByName)]
+    #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
+    struct Row {
+        #[diesel(sql_type = diesel::sql_types::Integer)]
+        pub grid_col: i32,
+        #[diesel(sql_type = diesel::sql_types::Integer)]
+        pub grid_row: i32,
+    }
+    let query = diesel::sql_query(
+        r#"
+           WITH Coords(lon, lat) AS (
+               SELECT gps_lon_float, gps_lat_float
+               FROM Asset
+               WHERE gps_lon_float IS NOT NULL AND gps_lat_float IS NOT NULL
+               AND abs(gps_lat_float) < 85.051129
+           ),
+           InPoint(x, y, zoom) AS (
+               SELECT
+                   lon / 360.0,
+                   0.5 - (ln(tan(pi() / 4.0 + lat * pi() / 360.0)) / (2.0 * pi())),
+                   $1
+               FROM Coords
+           ),
+           GridPos(grid_col, grid_row) AS (
+               SELECT
+                   CAST(
+                       max(0.0, min(
+                           floor((x + 0.5) * pow(2, zoom)),
+                           pow(2, zoom) - 1
+                       ))
+                   AS INTEGER),
+                   CAST(
+                       max(0.0, min(
+                           floor(y * pow(2, zoom)),
+                           pow(2, zoom) - 1
+                       ))
+                   AS INTEGER)
+               FROM InPoint
+           )
+           SELECT DISTINCT grid_col, grid_row
+           FROM GridPos
+           WHERE NOT EXISTS (
+               SELECT * FROM map_tile.Tile t
+               WHERE t.tile_z = $1 AND t.tile_x = grid_col AND t.tile_y = grid_row
+           )
+           ORDER BY grid_col, grid_row;
+        "#,
+    )
+    .bind::<Integer, _>(i32::from(zoom));
+    let rows: Vec<Row> = query
+        .load(conn)
+        .wrap_err("error querying for Asset tile coordinates")?;
+    rows.into_iter()
+        .map(|row| {
+            Ok::<_, eyre::Error>((
+                u32::try_from(row.grid_col).wrap_err("error converting to u32")?,
+                u32::try_from(row.grid_row).wrap_err("error converting to u32")?,
+            ))
+        })
+        .try_collect()
+        .wrap_err("invalid tile coordinate result")
 }

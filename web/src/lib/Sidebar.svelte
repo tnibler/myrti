@@ -69,7 +69,7 @@
 
 <aside
   id="default-sidebar"
-  class="fixed sm:relative flex flex-col justify-between top-0 left-0 z-10 w-64 h-full py-4
+  class="fixed sm:relative flex flex-col justify-between top-0 left-0 z-100 w-64 h-full py-4
   bg-white shadow-xl sm:shadow-none transition-transform duration-300 ease-in-out
     {isOpen ? 'translate-x-0' : '-translate-x-full sm:translate-x-0'}"
   aria-label="Sidebar"

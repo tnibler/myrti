@@ -416,7 +416,7 @@
   class="
   fixed top-0 left-0 w-full h-dvh
   flex flex-row
-  touch-none overflow-hidden z-20"
+  touch-none overflow-hidden z-200"
   style:cursor={uiVisible ? 'default' : 'none'}
   style:top={`${topOffset}px`}
 >

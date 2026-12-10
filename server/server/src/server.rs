@@ -6,12 +6,13 @@ use eyre::{Context, Result};
 use myrti_core::{
     config::Config,
     core::{
+        map_tiles::MapTiles,
         scheduler::{MessageFromScheduler, SchedulerHandle},
         storage::Storage,
     },
 };
 use myrti_data::{
-    db::{self, DbPool},
+    db::{DbPool, DbPools, open_db_pools},
     interact,
     model::{self, AssetRootDir},
     repository,
@@ -37,14 +38,8 @@ pub struct SetupConfig<'a> {
     pub config: Arc<Mutex<Config>>,
     pub config_dir: &'a Path,
     pub db_url: &'a str,
+    pub tile_db_url: Option<String>,
     pub storage: Storage,
-}
-
-async fn db_setup(db_url: &str) -> Result<DbPool> {
-    let pool = db::open_db_pool(db_url)?;
-    let conn = pool.get().await?;
-    interact!(conn, db::migrate).await??;
-    Ok(pool)
 }
 
 pub async fn make_app(
@@ -52,31 +47,52 @@ pub async fn make_app(
         config,
         config_dir,
         db_url,
+        tile_db_url,
         storage,
     }: SetupConfig<'_>,
 ) -> Result<Server> {
     myrti_core::global_init();
 
-    let pool = db_setup(db_url)
-        .await
-        .wrap_err("error setting up database")?;
-    store_asset_roots_from_config(config_dir, &config.lock().unwrap(), &pool).await?;
-    for subdir in ["thumb", "dash", "image"] {
-        let path = config.lock().unwrap().data_dir.path.join(&subdir);
+    for subdir in ["thumb", "dash", "image", "map"] {
+        let path = config.lock().unwrap().data_dir.path.join(subdir);
         tokio::fs::create_dir_all(path)
             .await
             .wrap_err("error creating subdirectory in data directory")?;
     }
 
-    let (scheduler, scheduler_recv) =
-        SchedulerHandle::new(pool.clone(), storage.clone(), config.clone());
+    let map_db_path = tile_db_url.unwrap_or_else(|| {
+        config
+            .lock()
+            .unwrap()
+            .data_dir
+            .path
+            .join("map")
+            .join("tiles.db")
+            .into_string()
+    });
+    let DbPools {
+        media_db,
+        map_tile_db,
+    } = open_db_pools(db_url.to_owned(), map_db_path)
+        .await
+        .wrap_err("error opening databases")?;
+    store_asset_roots_from_config(config_dir, &config.lock().unwrap(), &media_db).await?;
+    let map_tiles = MapTiles::new(map_tile_db.clone()).await?;
+
+    let (scheduler, scheduler_recv) = SchedulerHandle::new(
+        media_db.clone(),
+        storage.clone(),
+        map_tiles.clone(),
+        config.clone(),
+    );
     let task_tracker = TaskTracker::new();
     let shared_state: SharedState = Arc::new(AppState {
-        pool: pool.clone(),
+        pool: media_db.clone(),
         storage,
         scheduler: scheduler.clone(),
         task_tracker: task_tracker.clone(),
         config,
+        map_tiles,
     });
     let cors = CorsLayer::new()
         // allow `GET` and `POST` when accessing the resource
@@ -103,7 +119,7 @@ pub async fn make_app(
         app,
         scheduler,
         scheduler_recv,
-        db_pool: pool,
+        db_pool: media_db,
         task_tracker,
     })
 }

@@ -2,6 +2,7 @@ pub use deadpool_diesel;
 pub mod db;
 pub mod model;
 pub mod repository;
+pub mod map_tiles;
 
 #[macro_export]
 macro_rules! interact {
@@ -12,8 +13,8 @@ macro_rules! interact {
                 ::myrti_data::deadpool_diesel::InteractError::Panic(_) => {
                     eyre::eyre!("database interaction panicked")
                 }
-                ::myrti_data::deadpool_diesel::InteractError::Aborted => {
-                    eyre::eyre!("database interaction was aborted")
+                ::myrti_data::deadpool_diesel::InteractError::Cancelled => {
+                    eyre::eyre!("database interaction was cancelled")
                 }
             },
         ))

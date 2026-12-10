@@ -17,11 +17,11 @@ tracing = { workspace = true }
 fasthash = { workspace = true }
 
 is_sorted = "0.1.1"
-diesel = { version = "2.4.0", features = ["sqlite", "returning_clauses_for_sqlite_3_35"] }
-diesel_migrations = { version = "2.1.0", features = ["sqlite"] }
-deadpool-diesel = { version = "0.5.0", features = ["sqlite", "tracing", "serde"] }
-deadpool = { version = "0.10.0", features = ["rt_tokio_1"] }
-libsqlite3-sys = { version = "0.38.1", features = ["bundled"] }
+diesel = { workspace = true }
+diesel_migrations = { workspace = true }
+libsqlite3-sys = { workspace = true }
+deadpool-diesel = { workspace = true }
+deadpool = { workspace = true }
 
 [build-dependencies]
 cc = "1.0.79"

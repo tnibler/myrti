@@ -38,6 +38,7 @@ struct TomlConfig {
     pub bin_paths: Option<TomlBinPaths>,
     pub address: Option<String>,
     pub port: Option<u16>,
+    pub auto_download_maps: Option<bool>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -92,6 +93,7 @@ pub struct Config {
     pub bin_paths: BinPaths,
     pub address: Option<String>,
     pub port: Option<u16>,
+    pub auto_download_maps: bool,
 }
 
 pub async fn read_config(path: &Path) -> Result<Config> {
@@ -161,8 +163,8 @@ pub async fn read_config(path: &Path) -> Result<Config> {
     let db_path = toml_config
         .database_path
         .map(PathBuf::from)
-        .unwrap_or_else(|| data_dir.path.join("myrti_media.db"))
-        .into();
+        .unwrap_or_else(|| data_dir.path.join("myrti_media.db"));
+    let auto_download_maps = toml_config.auto_download_maps.unwrap_or(false);
     Ok(Config {
         asset_dirs,
         data_dir,
@@ -170,5 +172,6 @@ pub async fn read_config(path: &Path) -> Result<Config> {
         bin_paths,
         address,
         port,
+        auto_download_maps,
     })
 }

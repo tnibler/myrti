@@ -79,6 +79,7 @@ pub struct Test {
     pub db_pool: DbPool,
     pub config: Arc<Mutex<Config>>,
     pub asset_dir: Utf8TempDir,
+    pub _tempdir: Utf8TempDir,
 }
 
 impl Test {
@@ -89,6 +90,10 @@ impl Test {
             PathBuf::from("../test-data/fake-tree")
         };
         let asset_dir = tokio::task::spawn_blocking(|| camino_tempfile::tempdir().unwrap())
+            .await
+            .expect("directory setup panicked");
+
+        let tempdir = tokio::task::spawn_blocking(|| camino_tempfile::tempdir().unwrap())
             .await
             .expect("directory setup panicked");
 
@@ -113,7 +118,7 @@ impl Test {
                 path: PathBuf::from("data_directory"),
                 name: None,
             },
-            db_path: PathBuf::from("myrti_media.db"),
+            db_path: tempdir.path().join("myrti_media.db"),
             bin_paths: BinPaths {
                 exiftool: Some((
                     PathBuf::from("../scripts/test-shims/exiftool.sh"),
@@ -127,6 +132,7 @@ impl Test {
             },
             address: None,
             port: None,
+            auto_download_maps: false,
         };
         let storage = Storage::new(config.data_dir.path.clone());
         let config: Arc<_> = Mutex::new(config).into();
@@ -140,7 +146,8 @@ impl Test {
         } = make_app(SetupConfig {
             config: config.clone(),
             config_dir: "config_directory".into(),
-            db_url: ":memory:",
+            db_url: tempdir.path().join("myrti_media.db").as_str(),
+            tile_db_url: Some(tempdir.path().join("map_tiles.db").into()),
             storage,
         })
         .await
@@ -153,6 +160,7 @@ impl Test {
             db_pool,
             config,
             asset_dir,
+            _tempdir: tempdir,
         }
     }
 

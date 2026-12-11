@@ -143,7 +143,7 @@ export type ScrollTarget = {
   year: number;
   month: number;
   progressInMonth: number;
-};
+} | { kind: 'top' };
 
 export interface TimelineSource {
   getSections: (opts: AxiosRequestConfig | undefined) => Promise<AxiosResponse<TimelineSectionsResponse>>;
@@ -204,6 +204,8 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
           blockTop += block.fullHeight;
         }
       }
+    } else if (target.kind === 'top') {
+      return 0;
     }
     return null;
   });
@@ -1520,10 +1522,10 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
         layoutSection(sectionIdx);
       }
     }
-    const scrollToTarget = (() => {
-      if (!referenceItem) { return null; }
+    const scrollToTarget: ScrollTarget = (() => {
+      if (!referenceItem) { return { kind: 'top' }; }
       if (!sections.find((sec) => sec.blocks?.find((block) => block.gridItems.find((it) => it.key === referenceItem.key)))) {
-        return null;
+        return { kind: 'top' };
       }
       return { kind: 'item' as const, key: referenceItem.key, top: referenceItem.top, visibleItems: visibleKeys };
     })();
@@ -1533,11 +1535,6 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
       scrollToTarget,
       forceVisibleItems: visibleKeys,
     };
-    if (!scrollToTarget) {
-      adjustScrollTop?.({ what: 'scrollTo', scroll: 0, behavior: 'instant' });
-      onSectionIntersectChanged(0);
-      statePublic.scrollToTarget = null;
-    }
   }
 
   function getItemTopByKey(key: string): number | null {

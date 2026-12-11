@@ -36,7 +36,7 @@ SeriesDate AS (
 		AND lag(group_id) OVER (ORDER BY sort_date DESC, taken_date DESC, series_id, group_id DESC, asset_id DESC)
 		IS NOT group_id AS is_group_start
 	, sort_date
-	, date(sort_date / 1000, 'unixepoch', 'start of day') AS day
+	, date(sort_date * 0.001, 'unixepoch', 'start of day') AS day
 	, taken_date
 	FROM AssetGroupDate
 )
@@ -66,7 +66,7 @@ SeriesDate AS (
 )
 , DaySplit AS (
 	SELECT *
-	, date(segment_day / 1000, 'unixepoch', 'start of month') AS segment_month
+	, date(segment_day * 0.001, 'unixepoch', 'start of month') AS segment_month
 	, ROW_NUMBER() OVER (
 		PARTITION BY segment_day ORDER BY sort_date DESC, taken_date DESC
 	) / 400 AS day_split_idx

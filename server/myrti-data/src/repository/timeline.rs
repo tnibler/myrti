@@ -148,7 +148,7 @@ pub fn get_months(conn: &mut DbConn) -> Result<Vec<TimelineMonth>> {
     rows.into_iter()
         .map(|row| {
             let date =
-                chrono::DateTime::from_timestamp(row.start_of_month, 0).ok_or_else(|| {
+                chrono::DateTime::from_timestamp_millis(row.start_of_month).ok_or_else(|| {
                     eyre!(
                         "could not convert timestamp {} to Utc DateTime",
                         row.start_of_month
@@ -276,7 +276,7 @@ pub fn get_months_in_geo_bbox(conn: &mut DbConn, bbox: &GeoBbox) -> Result<Vec<T
 
     rows.into_iter()
         .map(|(start_of_month, section_idx, num_assets, total_width)| {
-            let date = chrono::DateTime::from_timestamp(start_of_month, 0).ok_or_else(|| {
+            let date = chrono::DateTime::from_timestamp_millis(start_of_month).ok_or_else(|| {
                 eyre!(
                     "could not convert timestamp {} to Utc DateTime",
                     start_of_month

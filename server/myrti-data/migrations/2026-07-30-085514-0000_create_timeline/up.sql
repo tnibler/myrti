@@ -11,7 +11,7 @@ CREATE TABLE TimelineItem (
   , segment_id INTEGER NOT NULL
   , segment_split_idx INTEGER
   , is_dirty INTEGER NOT NULL DEFAULT 0
-  , start_of_month INTEGER NOT NULL GENERATED ALWAYS AS (unixepoch(date(sort_date / 1000, 'unixepoch', 'start of month'))) VIRTUAL
+  , start_of_month INTEGER NOT NULL GENERATED ALWAYS AS (CAST(unixepoch(date(sort_date * 0.001, 'unixepoch', 'subsec', 'start of month')) * 1000 AS INTEGER)) VIRTUAL
   , CONSTRAINT bool_is_dirty CHECK(is_dirty IN (0, 1))
   , FOREIGN KEY (asset_id) REFERENCES Asset(asset_id) ON DELETE CASCADE
   , FOREIGN KEY (series_id) REFERENCES AssetSeries(series_id) ON DELETE CASCADE

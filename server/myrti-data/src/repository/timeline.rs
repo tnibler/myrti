@@ -7,7 +7,7 @@ use diesel::{
     deserialize::{Queryable, QueryableByName},
     dsl::{count, json_array_2, json_group_array, sum},
     prelude::*,
-    sql_types::{Bool, Double, Nullable, Text},
+    sql_types::{Bool, Double, Integer, Nullable, Text},
     sqlite::Sqlite,
 };
 use eyre::{Context, Result, eyre};
@@ -409,7 +409,6 @@ fn get_segments_in_section_impl(
     let mut query = TimelineItem::table
         .inner_join(Asset::table)
         .inner_join(AssetFile::table.on(Asset::rep_file_id.eq(AssetFile::file_id)))
-        .inner_join(GeoIndex::table)
         .left_outer_join(VideoFile::table.on(VideoFile::file_id.eq(AssetFile::file_id)))
         .left_outer_join(ImageFile::table.on(ImageFile::file_id.eq(AssetFile::file_id)))
         .left_outer_join(
@@ -420,7 +419,15 @@ fn get_segments_in_section_impl(
         .filter(Asset::is_hidden.eq(0))
         .into_boxed();
     if let Some(bbox) = geo_bbox {
-        query = query.filter(geo_index_in_bbox(bbox));
+        query = query.filter(diesel::dsl::exists(
+            GeoIndex::table
+                .filter(
+                    GeoIndex::asset_id
+                        .eq(Asset::asset_id)
+                        .and(geo_index_in_bbox(bbox)),
+                )
+                .select(1.into_sql::<Integer>()),
+        ));
     }
     if let Some((range_start, range_end)) = section_idx_range {
         query = query.filter(

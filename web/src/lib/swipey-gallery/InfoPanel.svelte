@@ -4,6 +4,7 @@
   import { disableGhiStreaming, getFileDetails, regenerateThumbnail } from '../../api/myrti';
   import { getFileDetailsResponse } from '../../api/myrti.zod';
   import Button from '@lib/ui/Button.svelte';
+  import InfoPanelMap from './InfoPanelMap.svelte';
 
   type Props = {
     asset: AssetWithSpe;
@@ -25,7 +26,10 @@
   });
 </script>
 
-<div class="overflow-y-scroll px-2 h-full flex flex-col">
+<div class="overflow-y-scroll p-2 h-full flex flex-col">
+  {#if asset.gpsLonLat}
+    <InfoPanelMap lonLat={asset.gpsLonLat} />
+  {/if}
   {#await assetMetadata then entries}
     <ul>
       <li>

@@ -17,7 +17,7 @@
   import { intl } from '@lib/i18next';
   import { X } from '@lucide/svelte';
   import TimelineGrid from '@lib/timeline-grid/TimelineGrid.svelte';
-  import { createMapListener } from '@lib/maplibre-utils';
+  import { createMapListener, makeMapOptions } from '@lib/maplibre-utils';
 
   let { openedAssetId = $bindable() }: { openedAssetId: AssetId | null } = $props();
 
@@ -87,33 +87,27 @@
   const maxZoom = 12;
   onMount(() => {
     maplibregl.setWorkerUrl(workerUrl);
-    const map_ = new maplibregl.Map({
-      container: 'mapContainer', // container id
-      style: {
-        version: 8,
-        glyphs: 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',
-        sprite: 'https://protomaps.github.io/basemaps-assets/sprites/v4/light',
-        sources: {
-          protomaps: {
-            type: 'vector',
-            url: '/api/map/tiles',
-            attribution:
-              '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org">OpenStreetMap</a>',
-            sparse: true,
-          },
-          assets: {
-            type: 'geojson',
-            data: '/api/map/assetPoints',
-            cluster: true,
-            clusterRadius: 30,
-            clusterMaxZoom: 20, // Max zoom to cluster points on
+    const map_ = new maplibregl.Map(
+      makeMapOptions({
+        container: 'mapContainer',
+        style: {
+          sources: {
+            assets: {
+              type: 'geojson',
+              data: '/api/map/assetPoints',
+              cluster: true,
+              clusterRadius: 30,
+              clusterMaxZoom: 20, // Max zoom to cluster points on
+            },
           },
         },
-        layers: layers('protomaps', namedFlavor('light'), { lang: 'en' }),
-      },
-      center: [0, 0], // starting position [lng, lat]
-      zoom: 1, // starting zoom
-    });
+
+        center: [0, 0], // starting position [lng, lat]
+        zoom: 1, // starting zoom
+      }),
+    )
+      .addControl(new maplibregl.ScaleControl())
+      .addControl(new maplibregl.NavigationControl({ showCompass: false }));
     const mapListener = createMapListener(map_);
     map = map_;
     mapListener.listen('load', () => {
@@ -208,7 +202,6 @@
       updateMarkers();
     });
     return () => {
-      observer.disconnect();
       mapListener.unsubscribeAll();
       map_.remove();
     };
@@ -257,20 +250,10 @@
     $url.searchParams.set('timeline', '1');
   }
   let timelineScrollWrapper: HTMLElement | null = $state(null);
-
-  const observer = new ResizeObserver(() => {
-    map?.resize();
-  });
-  function resizeObserverAction(el: HTMLElement) {
-    observer.observe(el);
-    return () => {
-      observer.unobserve(el);
-    };
-  }
 </script>
 
 <div class="flex flex-row h-full w-full">
-  <div id="mapContainer" class="h-full flex-2" {@attach resizeObserverAction}></div>
+  <div id="mapContainer" class="h-full flex-2"></div>
   {#if isTimelineOpen && dataSource !== null}
     <aside class="flex flex-col max-h-full flex-1 lg:min-w-1/2 min-w-1/3 p-1">
       <div class="flex flex-row items-center justify-between">

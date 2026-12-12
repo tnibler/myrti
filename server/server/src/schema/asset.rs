@@ -16,7 +16,7 @@ pub enum AssetType {
     Video,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetFile {
     pub file_id: FileId,
@@ -31,11 +31,12 @@ pub struct AssetFile {
     pub thumbhash: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Asset {
     pub asset_id: AssetId,
     pub taken_date: DateTime<Utc>,
+    pub gps_lon_lat: Option<[f64; 2]>,
 
     // #[serde(flatten)]
     pub rep_file: AssetFile,
@@ -114,6 +115,7 @@ impl From<model::Asset> for Asset {
             asset_id: value.base.id.into(),
             taken_date: value.base.taken_date,
             rep_file: value.rep_file.clone().into(),
+            gps_lon_lat: value.base.gps_coordinates.map(|coords| [coords.lon as f64 * 1e-9, coords.lat as f64 * 1e-9]),
         }
     }
 }

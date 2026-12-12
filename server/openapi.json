@@ -710,6 +710,26 @@
         }
       }
     },
+    "/api/map": {
+      "get": {
+        "tags": [
+          "crate::routes::map"
+        ],
+        "operationId": "getMapInfo",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/map/assetPoints": {
       "get": {
         "tags": [
@@ -1219,6 +1239,14 @@
         "properties": {
           "assetId": {
             "$ref": "#/components/schemas/AssetId"
+          },
+          "gpsLonLat": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "nullable": true
           },
           "repFile": {
             "$ref": "#/components/schemas/AssetFile"
@@ -1732,6 +1760,25 @@
       },
       "ImageRepresentationId": {
         "type": "string"
+      },
+      "MapInfo": {
+        "type": "object",
+        "required": [
+          "mapAvailable"
+        ],
+        "properties": {
+          "assetBounds": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GeoBbox"
+              }
+            ],
+            "nullable": true
+          },
+          "mapAvailable": {
+            "type": "boolean"
+          }
+        }
       },
       "MirrorCorrection": {
         "type": "string",

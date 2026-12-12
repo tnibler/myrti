@@ -78,6 +78,8 @@ export interface AppendAssetsResponse {
 
 export interface Asset {
   assetId: AssetId;
+  /** @nullable */
+  gpsLonLat?: number[] | null;
   repFile: AssetFile;
   takenDate: string;
 }
@@ -280,6 +282,17 @@ export interface ImageRepresentation {
 }
 
 export type ImageRepresentationId = string;
+
+/**
+ * @nullable
+ */
+export type MapInfoAssetBounds = GeoBbox | null;
+
+export interface MapInfo {
+  /** @nullable */
+  assetBounds?: MapInfoAssetBounds;
+  mapAvailable: boolean;
+}
 
 export type MirrorCorrection = (typeof MirrorCorrection)[keyof typeof MirrorCorrection];
 
@@ -667,6 +680,12 @@ export const setAssetTransformCorrection = <TData = AxiosResponse<SetAssetRotati
   return axios.post(`/api/files/${id}/transform`, setAssetRotationRequest, options);
 };
 
+export const getMapInfo = <TData = AxiosResponse<MapInfo>>(
+  options?: AxiosRequestConfig,
+): Promise<TData> => {
+  return axios.get(`/api/map`, options);
+};
+
 export const getAllAssetsGeojson = <TData = AxiosResponse<string>>(
   options?: AxiosRequestConfig,
 ): Promise<TData> => {
@@ -777,6 +796,7 @@ export type GetFileDetailsResult = AxiosResponse<AssetDetailsResponse>;
 export type GetOriginalFileResult = AxiosResponse<string>;
 export type GetThumbnailResult = AxiosResponse<string>;
 export type SetAssetTransformCorrectionResult = AxiosResponse<SetAssetRotationResponse>;
+export type GetMapInfoResult = AxiosResponse<MapInfo>;
 export type GetAllAssetsGeojsonResult = AxiosResponse<string>;
 export type CreateSeriesResult = AxiosResponse<CreateSeriesResponse>;
 export type DeleteSeriesResult = AxiosResponse<DeleteSeries200>;

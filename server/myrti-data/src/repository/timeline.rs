@@ -32,6 +32,7 @@ use crate::db::DbConn;
 
 #[tracing::instrument(skip(conn), level = "debug")]
 pub fn rebuild_timeline_full(conn: &mut DbConn) -> Result<()> {
+    tracing::info!("rebuild timeline (full)");
     conn.immediate_transaction(|conn| {
         conn.batch_execute(include_str!("rebuild_timeline_prolog.sql"))
             .wrap_err("error executing rebuild_timeline_prolog query")?;
@@ -47,6 +48,7 @@ pub fn rebuild_timeline_full(conn: &mut DbConn) -> Result<()> {
 
 #[tracing::instrument(skip(conn), level = "debug")]
 pub fn update_timeline_dirty(conn: &mut DbConn) -> Result<()> {
+    tracing::info!("rebuild timeline (dirty only)");
     conn.immediate_transaction(|conn| {
         conn.batch_execute(include_str!("rebuild_timeline_prolog.sql"))
             .wrap_err("error executing rebuild_timeline_prolog query")?;
@@ -111,7 +113,7 @@ pub fn get_sections(conn: &mut DbConn) -> Result<Vec<TimelineSection>> {
                 id: TimelineSectionId(row.section_idx),
                 num_assets: row.section_len,
                 total_normalized_width: row.total_width,
-                digest: row.digest.cast_unsigned()
+                digest: row.digest.cast_unsigned(),
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -361,7 +363,7 @@ pub fn get_sections_in_geo_bbox(conn: &mut DbConn, bbox: &GeoBbox) -> Result<Vec
                 id: TimelineSectionId(section_idx),
                 num_assets: num_assets.try_into().expect("TODO change to i64"),
                 total_normalized_width: total_width,
-                digest: digest.cast_unsigned()
+                digest: digest.cast_unsigned(),
             })
         })
         .collect::<Result<Vec<_>>>()?;

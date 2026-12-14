@@ -38,7 +38,7 @@ pub struct AssetBase {
     pub is_hidden: bool,
     pub taken_date: DateTime<Utc>,
     pub timestamp_info: TimestampInfo,
-    pub gps_coordinates: Option<GpsCoordinates>,
+    pub gps_coordinates: Option<GpsCoordsFixed>,
     pub gps_source: GpsSource,
     pub in_series: Option<InSeries>,
 }
@@ -80,11 +80,26 @@ pub enum ThumbnailFormat {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct GpsCoordinates {
-    /// multiplied by 10e8
+pub struct GpsCoordsFixed {
+    /// multiplied by 1e9
     pub lat: i64,
-    /// multiplied by 10e8
+    /// multiplied by 1e9
     pub lon: i64,
+}
+
+impl GpsCoordsFixed {
+    pub const fn as_f64(&self) -> GpsCoords {
+        GpsCoords {
+            lat: self.lat as f64 * 1e-9,
+            lon: self.lon as f64 * 1e-9,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GpsCoords {
+    pub lat: f64,
+    pub lon: f64,
 }
 
 impl AssetBase {

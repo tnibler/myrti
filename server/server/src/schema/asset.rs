@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use myrti_data::model;
+use myrti_data::model::{self};
 use std::borrow::Cow;
 
 use crate::{mime_type::guess_mime_type, schema::FileId};
@@ -37,9 +37,19 @@ pub struct Asset {
     pub asset_id: AssetId,
     pub taken_date: DateTime<Utc>,
     pub gps_lon_lat: Option<[f64; 2]>,
+    pub location: Option<AssetLocation>,
 
     // #[serde(flatten)]
     pub rep_file: AssetFile,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetLocation {
+    pub country: String,
+    pub state: Option<String>,
+    pub city: Option<String>,
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -115,7 +125,22 @@ impl From<model::Asset> for Asset {
             asset_id: value.base.id.into(),
             taken_date: value.base.taken_date,
             rep_file: value.rep_file.clone().into(),
-            gps_lon_lat: value.base.gps_coordinates.map(|coords| [coords.lon as f64 * 1e-9, coords.lat as f64 * 1e-9]),
+            gps_lon_lat: value
+                .base
+                .gps_coordinates
+                .map(|coords| [coords.lon as f64 * 1e-9, coords.lat as f64 * 1e-9]),
+            location: value.geocode.map(|v| v.to_owned().into()),
+        }
+    }
+}
+
+impl From<model::AssetLocation> for AssetLocation {
+    fn from(value: model::AssetLocation) -> Self {
+        Self {
+            country: value.country,
+            state: value.state,
+            city: value.city,
+            name: value.name,
         }
     }
 }

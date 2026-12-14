@@ -249,7 +249,7 @@ async fn index_file(
         metadata
             .composite
             .and_then(|comp| match (comp.gps_latitude, comp.gps_longitude) {
-                (Some(lat), Some(lon)) => Some(GpsCoordinates {
+                (Some(lat), Some(lon)) => Some(GpsCoordsFixed {
                     lat: (lat * 1e9) as i64,
                     lon: (lon * 1e9) as i64,
                 }),

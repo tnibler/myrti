@@ -39,6 +39,7 @@ struct TomlConfig {
     pub address: Option<String>,
     pub port: Option<u16>,
     pub auto_download_maps: Option<bool>,
+    pub geocoding_info_key: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -49,7 +50,7 @@ pub struct AssetDir {
     pub include_globs: Vec<Glob>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DataDir {
     pub path: PathBuf,
     pub name: Option<String>,
@@ -85,7 +86,7 @@ impl BinPaths {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Default)]
 pub struct Config {
     pub asset_dirs: Vec<AssetDir>,
     pub data_dir: DataDir,
@@ -94,6 +95,7 @@ pub struct Config {
     pub address: Option<String>,
     pub port: Option<u16>,
     pub auto_download_maps: bool,
+    pub geocoding_info_key: Option<String>,
 }
 
 pub async fn read_config(path: &Path) -> Result<Config> {
@@ -173,5 +175,6 @@ pub async fn read_config(path: &Path) -> Result<Config> {
         address,
         port,
         auto_download_maps,
+        geocoding_info_key: toml_config.geocoding_info_key,
     })
 }

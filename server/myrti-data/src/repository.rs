@@ -13,6 +13,7 @@ pub mod db_entity;
 pub mod duplicate_asset;
 pub mod ghi_cache;
 pub mod representation;
+pub mod reverse_geocode;
 #[allow(non_snake_case)]
 mod schema;
 #[allow(non_snake_case)]

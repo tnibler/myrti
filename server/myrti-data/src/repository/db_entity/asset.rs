@@ -7,7 +7,7 @@ use eyre::{Context, Result, eyre};
 
 use crate::model::{
     AssetBase, AssetFile, AssetId, AssetPathOnDisk, AssetRootDirId, AssetSeriesId, FileId,
-    GpsCoordinates, Image, InSeries, OriginalStreaming, Size, TimestampInfo, Video,
+    GpsCoordsFixed, Image, InSeries, OriginalStreaming, Size, TimestampInfo, Video,
 };
 use crate::repository::util::{datetime_from_db_repr, hash_vec8_to_u64};
 
@@ -173,7 +173,7 @@ impl TryFrom<DbAsset> for AssetBase {
         let timestamp_info =
             from_db_timezone_info(value.timezone_info, value.timezone_offset.as_deref())?;
         let coords = match (value.gps_latitude, value.gps_longitude) {
-            (Some(lat), Some(lon)) => Some(GpsCoordinates { lat, lon }),
+            (Some(lat), Some(lon)) => Some(GpsCoordsFixed { lat, lon }),
             (None, None) => None,
             _ => {
                 panic!("Asset only has one of gps lat/lon, db constraints should disallow this")

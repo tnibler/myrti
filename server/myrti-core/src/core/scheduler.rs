@@ -12,6 +12,7 @@ use myrti_data::db::{self, DbPool, PooledDbConn};
 use myrti_data::model::{AssetId, AssetRootDirId, AssetSpe, FileId};
 use myrti_data::{interact, repository};
 
+use crate::actor::reverse_geocode::RevGeocodeActorHandle;
 use crate::core::image_processor::{ImageJob, ImageJobProcessor, ImageJobResult};
 use crate::core::job_control::{JobError, JobId};
 use crate::core::map_tiles::{MapTiles, MapTilesDownloader};
@@ -77,6 +78,7 @@ struct Scheduler {
 
     actor_states: [ActorState; Actors::COUNT],
 
+    geocode_actor: Option<RevGeocodeActorHandle>,
     map_tile_downloader: MapTilesDownloader,
     indexing_actor: IndexingActorHandle,
     image_proc: ImageJobProcessor,
@@ -115,6 +117,17 @@ impl SchedulerHandle {
 
         let map_tile_downloader = MapTilesDownloader::new(db_pool.clone(), map_tiles);
 
+        let geocode_actor = match config.lock().unwrap().geocoding_info_key.clone() {
+            Some(key) => {
+                let (tx, rx) = mpsc::unbounded_channel();
+                Some(
+                    RevGeocodeActorHandle::new(db_pool.clone(), config.clone(), key, tx)
+                        .expect("TODO handle errors"),
+                )
+            }
+            None => None,
+        };
+
         let (send, recv) = mpsc::channel(1000);
         let sched = Scheduler {
             db_pool,
@@ -124,6 +137,7 @@ impl SchedulerHandle {
             from_scheduler_send: from_us_send,
             actor_states: Default::default(),
             map_tile_downloader,
+            geocode_actor,
             indexing_actor: indexing_actor.clone(),
             image_proc,
             video_proc,
@@ -337,6 +351,9 @@ impl Scheduler {
                 .is_err()
         {
             self.dropped_image_jobs = true;
+        }
+        if let Some(actor) = self.geocode_actor.as_mut() {
+            actor.msg_new_assets()?;
         }
         match &asset.sp {
             AssetSpe::Video(video) => {

@@ -76,10 +76,17 @@ export interface AppendAssetsResponse {
   success: boolean;
 }
 
+/**
+ * @nullable
+ */
+export type AssetLocationProperty = AssetLocation | null;
+
 export interface Asset {
   assetId: AssetId;
   /** @nullable */
   gpsLonLat?: number[] | null;
+  /** @nullable */
+  location?: AssetLocationProperty;
   repFile: AssetFile;
   takenDate: string;
 }
@@ -103,6 +110,16 @@ export interface AssetFile {
 }
 
 export type AssetId = string;
+
+export interface AssetLocation {
+  /** @nullable */
+  city?: string | null;
+  country: string;
+  /** @nullable */
+  name?: string | null;
+  /** @nullable */
+  state?: string | null;
+}
 
 export type AssetRootDirId = string;
 

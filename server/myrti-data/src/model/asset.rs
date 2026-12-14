@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 
 use crate::model::DuplicateFileId;
 
-use super::{AssetBase, AssetFile, AssetRootDirId, FileId, GpsCoordinates, Size, TimestampInfo};
+use super::{AssetBase, AssetFile, AssetRootDirId, FileId, GpsCoordsFixed, Size, TimestampInfo};
 
 pub use crate::repository::db_entity::{
     AssetType, GpsSource, IsOriginalStreamable, MirrorCorrection, RotationCorrection, ThumbnailType,
@@ -38,6 +38,15 @@ pub struct Asset {
     pub base: AssetBase,
     pub rep_file: AssetFile,
     pub sp: AssetSpe,
+    pub geocode: Option<AssetLocation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct AssetLocation {
+    pub country: String,
+    pub state: Option<String>,
+    pub city: Option<String>,
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -94,7 +103,7 @@ pub struct CreateAssetBase {
     pub hash: Option<u64>,
     /// JSON output of exiftool
     pub exiftool_output: Vec<u8>,
-    pub gps_coordinates: Option<GpsCoordinates>,
+    pub gps_coordinates: Option<GpsCoordsFixed>,
     pub gps_source: GpsSource,
 }
 

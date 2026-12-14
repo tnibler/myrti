@@ -1248,6 +1248,14 @@
             },
             "nullable": true
           },
+          "location": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssetLocation"
+              }
+            ],
+            "nullable": true
+          },
           "repFile": {
             "$ref": "#/components/schemas/AssetFile"
           },
@@ -1319,6 +1327,29 @@
       },
       "AssetId": {
         "type": "string"
+      },
+      "AssetLocation": {
+        "type": "object",
+        "required": [
+          "country"
+        ],
+        "properties": {
+          "city": {
+            "type": "string",
+            "nullable": true
+          },
+          "country": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "type": "string",
+            "nullable": true
+          }
+        }
       },
       "AssetRootDirId": {
         "type": "string"

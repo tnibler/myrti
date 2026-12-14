@@ -1,7 +1,4 @@
-use crate::repository::{
-    schema::{Asset::rep_file_id, TimelineMonth::start_of_month},
-    schema_config,
-};
+use crate::repository::schema_config;
 
 diesel::table! {
     Album (album_id) {
@@ -262,7 +259,7 @@ diesel::table! {
 }
 
 diesel::table! {
-    GeoIndex (asset_id, lat_min, lat_max, lon_max, is_hidden) {
+    GeoIndex (asset_id) {
         asset_id -> BigInt,
         lat_min -> Double,
         lat_max -> Double,
@@ -270,6 +267,39 @@ diesel::table! {
         lon_max -> Double,
         rep_file_id -> BigInt,
         is_hidden -> Integer,
+    }
+}
+
+diesel::table! {
+    RevGeocodeResult (result_id) {
+        result_id -> BigInt,
+        provider -> Text,
+        request_lat -> Double,
+        request_lon -> Double,
+        request_data -> Nullable<Binary>,
+        response -> Text,
+        is_error -> Integer,
+        lat_min -> Nullable<Double>,
+        lon_min -> Nullable<Double>,
+        lat_max -> Nullable<Double>,
+        lon_max -> Nullable<Double>,
+    }
+}
+
+diesel::table! {
+    RevGeocodeIndex (result_id) {
+        result_id -> BigInt,
+        request_lat_min -> Double,
+        request_lon_min -> Double,
+        request_lat_max -> Double,
+        request_lon_max -> Double,
+    }
+}
+
+diesel::table! {
+    AssetGeocode (asset_id) {
+        asset_id -> BigInt,
+        geocode_result_id -> BigInt,
     }
 }
 
@@ -300,6 +330,10 @@ diesel::joinable!(AssetsInTimelineGroup -> Asset (asset_id));
 diesel::joinable!(AssetsInTimelineGroup -> TimelineGroup (group_id));
 diesel::joinable!(GeoIndex -> Asset (asset_id));
 diesel::joinable!(GeoIndex -> TimelineItem (asset_id));
+diesel::joinable!(RevGeocodeIndex -> RevGeocodeResult (result_id));
+diesel::joinable!(AssetGeocode -> Asset (asset_id));
+diesel::joinable!(AssetGeocode -> TimelineItem (asset_id));
+diesel::joinable!(AssetGeocode -> RevGeocodeResult (geocode_result_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
     Album,
@@ -307,6 +341,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     AlbumThumbnail,
     Asset,
     AssetFile,
+    AssetGeocode,
     AssetRootDir,
     AssetThumbnail,
     AudioRepresentation,
@@ -329,4 +364,6 @@ diesel::allow_tables_to_appear_in_same_query!(
     schema_config::AcceptableVideoCodec,
     schema_config::AcceptableAudioCodec,
     schema_config::VideoQualityLadder,
+    RevGeocodeResult,
+    RevGeocodeIndex,
 );

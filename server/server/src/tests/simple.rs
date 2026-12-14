@@ -130,9 +130,7 @@ impl Test {
                     vec![asset_dir.path().to_owned().into()],
                 )),
             },
-            address: None,
-            port: None,
-            auto_download_maps: false,
+            ..Default::default()
         };
         let storage = Storage::new(config.data_dir.path.clone());
         let config: Arc<_> = Mutex::new(config).into();

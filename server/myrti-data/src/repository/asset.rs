@@ -3,38 +3,93 @@ use std::borrow::Cow;
 use camino::Utf8Path as Path;
 use chrono::Utc;
 use diesel::connection::SimpleConnection;
-use diesel::dsl::update;
-use diesel::sql_types::{BigInt, Integer};
+use diesel::dsl::{json, json_extract_string, update};
+use diesel::sql_types::{Integer, Json, Nullable, Text};
 use diesel::{insert_into, prelude::*};
 use eyre::{Context, Result, eyre};
 use itertools::Itertools;
 use tracing::instrument;
 
-use super::schema;
+use super::schema::{self, AssetGeocode, RevGeocodeResult};
 use super::{
     db_entity::{DbAsset, DbAssetPathOnDisk, DbAssetThumbnail, DbInsertAsset, to_db_timezone_info},
     util::datetime_to_db_repr,
 };
 use crate::db::DbConn;
 use crate::model::{
-    self, Asset, AssetFile, AssetId, AssetPathOnDisk, AssetRootDirId, AssetSpe, AssetThumbnail,
-    AssetThumbnailId, AssetType, CreateAsset, CreateAssetSpe, DuplicateFileId, FileId, Image,
-    IsOriginalStreamable, MirrorCorrection, OriginalStreaming, RotationCorrection, ThumbnailType,
-    TimestampInfo, Video,
+    self, Asset, AssetFile, AssetId, AssetLocation, AssetPathOnDisk, AssetRootDirId, AssetSpe,
+    AssetThumbnail, AssetThumbnailId, AssetType, CreateAsset, CreateAssetSpe, DuplicateFileId,
+    FileId, Image, IsOriginalStreamable, MirrorCorrection, OriginalStreaming, RotationCorrection,
+    ThumbnailType, TimestampInfo, Video,
 };
 use crate::repository::db_entity::{
     DbAssetFile, DbImageFile, DbInsertAssetFile, DbInsertVideoFile, DbVideoFile,
 };
 use crate::repository::timeline::GeoBbox;
 
+#[diesel::dsl::auto_type]
+pub(super) fn geocode_field(json_path: &'static str) -> _ {
+    let j: diesel::sqlite::expression::dsl::json<Text, schema::RevGeocodeResult::response> =
+        json::<Text, schema::RevGeocodeResult::response>(schema::RevGeocodeResult::response);
+    let s: diesel::sqlite::expression::dsl::json_extract_string<
+        Json,
+        diesel::sqlite::expression::dsl::json<Text, schema::RevGeocodeResult::response>,
+        &'static str,
+    > = diesel::dsl::json_extract_string(j, json_path);
+    s.nullable()
+}
+
+pub(super) fn select_geocode_fields() -> (geocode_field, geocode_field, geocode_field, geocode_field)
+{
+    (
+        geocode_field("$.features[0].properties.geocoding.country"),
+        geocode_field("$.features[0].properties.geocoding.state"),
+        geocode_field("$.features[0].properties.geocoding.city"),
+        geocode_field("$.features[0].properties.geocoding.locality"),
+    )
+}
+
+pub(super) fn assemble_geocode(
+    (country, state, city, name): GeocodeFields,
+) -> Option<AssetLocation> {
+    Some(AssetLocation {
+        country: country?,
+        state,
+        city,
+        name,
+    })
+}
+
+pub(super) type GeocodeFields = (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+#[diesel::dsl::auto_type]
+pub(super) fn join_geocode_results() -> _ {
+    AssetGeocode::table.inner_join(
+        RevGeocodeResult::table.on(AssetGeocode::geocode_result_id
+            .eq(RevGeocodeResult::result_id)
+            .and(RevGeocodeResult::is_error.eq(0i32))),
+    )
+}
+
 pub fn get_asset(conn: &mut DbConn, id: AssetId) -> Result<Asset> {
     use schema::{Asset, AssetFile};
     conn.transaction(|conn| {
-        let (db_asset, db_file): (DbAsset, DbAssetFile) = Asset::table
-            .find(id.0)
-            .inner_join(AssetFile::table.on(AssetFile::file_id.eq(Asset::rep_file_id)))
-            .select((DbAsset::as_select(), DbAssetFile::as_select()))
-            .first(conn)?;
+        let (db_asset, db_file, geocode_fields): (DbAsset, DbAssetFile, GeocodeFields) =
+            Asset::table
+                .find(id.0)
+                .inner_join(AssetFile::table.on(AssetFile::file_id.eq(Asset::rep_file_id)))
+                .left_join(join_geocode_results())
+                .select((
+                    DbAsset::as_select(),
+                    DbAssetFile::as_select(),
+                    select_geocode_fields(),
+                ))
+                .first(conn)?;
         let image_asset: Option<DbImageFile> = DbImageFile::belonging_to(&db_file)
             .select(DbImageFile::as_select())
             .get_result(conn)
@@ -47,6 +102,7 @@ pub fn get_asset(conn: &mut DbConn, id: AssetId) -> Result<Asset> {
                     image_format_name: image_asset.image_format_name,
                 }),
                 rep_file: db_file.try_into()?,
+                geocode: assemble_geocode(geocode_fields),
             });
         }
         let video_asset: Option<DbVideoFile> = DbVideoFile::belonging_to(&db_file)
@@ -58,6 +114,7 @@ pub fn get_asset(conn: &mut DbConn, id: AssetId) -> Result<Asset> {
                 base: db_asset.try_into()?,
                 rep_file: db_file.try_into()?,
                 sp: AssetSpe::Video(video_asset.try_into()?),
+                geocode: assemble_geocode(geocode_fields),
             });
         }
         panic!("asset is neither image nor video, db constraints disallow this")
@@ -181,37 +238,57 @@ pub fn get_assets(conn: &mut DbConn) -> Result<Vec<Asset>> {
     let images = Asset::table
         .inner_join(AssetFile::table.on(Asset::rep_file_id.eq(AssetFile::file_id)))
         .inner_join(ImageFile::table.on(Asset::rep_file_id.eq(ImageFile::file_id)))
+        .left_join(join_geocode_results())
         .select((
             DbAsset::as_select(),
             DbAssetFile::as_select(),
             DbImageFile::as_select(),
+            select_geocode_fields(),
         ))
         .load(conn)?
         .into_iter()
-        .map(|(base, file, image): (DbAsset, DbAssetFile, DbImageFile)| {
-            Ok(model::Asset {
-                base: base.try_into()?,
-                rep_file: file.try_into()?,
-                sp: AssetSpe::Image(image.try_into()?),
-            })
-        });
+        .map(
+            |(base, file, image, geocode_fields): (
+                DbAsset,
+                DbAssetFile,
+                DbImageFile,
+                GeocodeFields,
+            )| {
+                Ok(model::Asset {
+                    base: base.try_into()?,
+                    rep_file: file.try_into()?,
+                    sp: AssetSpe::Image(image.try_into()?),
+                    geocode: assemble_geocode(geocode_fields),
+                })
+            },
+        );
     let videos = Asset::table
         .inner_join(AssetFile::table.on(Asset::rep_file_id.eq(AssetFile::file_id)))
         .inner_join(VideoFile::table.on(Asset::rep_file_id.eq(VideoFile::file_id)))
+        .left_join(join_geocode_results())
         .select((
             DbAsset::as_select(),
             DbAssetFile::as_select(),
             DbVideoFile::as_select(),
+            select_geocode_fields(),
         ))
         .load(conn)?
         .into_iter()
-        .map(|(base, file, video): (DbAsset, DbAssetFile, DbVideoFile)| {
-            Ok(model::Asset {
-                base: base.try_into()?,
-                rep_file: file.try_into()?,
-                sp: AssetSpe::Video(video.try_into()?),
-            })
-        });
+        .map(
+            |(base, file, video, geocode_fields): (
+                DbAsset,
+                DbAssetFile,
+                DbVideoFile,
+                GeocodeFields,
+            )| {
+                Ok(model::Asset {
+                    base: base.try_into()?,
+                    rep_file: file.try_into()?,
+                    sp: AssetSpe::Video(video.try_into()?),
+                    geocode: assemble_geocode(geocode_fields),
+                })
+            },
+        );
     images.chain(videos).collect::<Result<Vec<_>>>()
 }
 

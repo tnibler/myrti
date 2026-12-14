@@ -25,6 +25,9 @@ use crate::{
         self, Asset, AssetId, AssetSeriesId, AssetSpe, FileId, Image, InSeries, TimelineGroup,
         TimelineGroupId, TimelineSectionId,
     },
+    repository::asset::{
+        GeocodeFields, assemble_geocode, join_geocode_results, select_geocode_fields,
+    },
 };
 
 use super::{db_entity::DbAsset, timeline_group::get_timeline_group};
@@ -278,12 +281,13 @@ pub fn get_months_in_geo_bbox(conn: &mut DbConn, bbox: &GeoBbox) -> Result<Vec<T
 
     rows.into_iter()
         .map(|(start_of_month, section_idx, num_assets, total_width)| {
-            let date = chrono::DateTime::from_timestamp_millis(start_of_month).ok_or_else(|| {
-                eyre!(
-                    "could not convert timestamp {} to Utc DateTime",
-                    start_of_month
-                )
-            })?;
+            let date =
+                chrono::DateTime::from_timestamp_millis(start_of_month).ok_or_else(|| {
+                    eyre!(
+                        "could not convert timestamp {} to Utc DateTime",
+                        start_of_month
+                    )
+                })?;
 
             Ok::<_, eyre::Error>(TimelineMonth {
                 year: date.year(),
@@ -387,6 +391,17 @@ pub struct GeoBbox {
     pub lon_max: f64,
 }
 
+impl GeoBbox {
+    pub fn union(&self, other: &Self) -> Self {
+        Self {
+            lat_min: self.lat_min.min(other.lat_min),
+            lon_min: self.lon_min.min(other.lon_min),
+            lat_max: self.lat_max.max(other.lat_max),
+            lon_max: self.lon_max.max(other.lon_max),
+        }
+    }
+}
+
 #[diesel::dsl::auto_type]
 fn timeline_order_by() -> _ {
     (
@@ -417,6 +432,7 @@ fn get_segments_in_section_impl(
             ImageRepresentationsJson::table
                 .on(ImageRepresentationsJson::file_id.eq(ImageFile::file_id)),
         )
+        .left_outer_join(join_geocode_results())
         .order_by(timeline_order_by())
         .filter(Asset::is_hidden.eq(0))
         .into_boxed();
@@ -439,9 +455,10 @@ fn get_segments_in_section_impl(
         );
     }
     let query_start = Instant::now();
-    let rows: Vec<(RowTimelineSegmentInSection, Option<String>)> = query
+    let rows: Vec<(RowTimelineSegmentInSection, GeocodeFields, Option<String>)> = query
         .select((
             RowTimelineSegmentInSection::as_select(),
+            select_geocode_fields(),
             ImageRepresentationsJson::image_representations.nullable(),
         ))
         .load(conn)
@@ -451,12 +468,12 @@ fn get_segments_in_section_impl(
     let processing_start = Instant::now();
     let segments: Vec<TimelineSegment> = rows
         .into_iter()
-        .group_by(|(row, _)| row.timeline_item.segment_id)
+        .group_by(|(row, _, _)| row.timeline_item.segment_id)
         .into_iter()
         .map(|(segment_id, segment_rows)| {
             let mut first_row: Option<_> = None;
             let mut items: Vec<AssetsInTimeline> = Vec::default();
-            for (row, image_repr_json) in segment_rows {
+            for (row, geocode_fields, image_repr_json) in segment_rows {
                 if first_row.is_none() {
                     first_row = Some(row.clone());
                 }
@@ -480,6 +497,7 @@ fn get_segments_in_section_impl(
                     base: asset_base,
                     rep_file: row.asset_file.try_into()?,
                     sp,
+                    geocode: assemble_geocode(geocode_fields),
                 };
                 match (
                     asset.base.in_series,

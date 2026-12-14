@@ -40,6 +40,14 @@ export const getAlbumDetailsResponse = zod.object({
             .object({
               assetId: zod.string(),
               gpsLonLat: zod.array(zod.number()).nullish(),
+              location: zod
+                .object({
+                  city: zod.string().nullish(),
+                  country: zod.string(),
+                  name: zod.string().nullish(),
+                  state: zod.string().nullish(),
+                })
+                .nullish(),
               repFile: zod.object({
                 addedAt: zod.string().datetime({}),
                 assetRootId: zod.string(),
@@ -143,6 +151,14 @@ export const getAssetParams = zod.object({
 export const getAssetResponse = zod.object({
   assetId: zod.string(),
   gpsLonLat: zod.array(zod.number()).nullish(),
+  location: zod
+    .object({
+      city: zod.string().nullish(),
+      country: zod.string(),
+      name: zod.string().nullish(),
+      state: zod.string().nullish(),
+    })
+    .nullish(),
   repFile: zod.object({
     addedAt: zod.string().datetime({}),
     assetRootId: zod.string(),
@@ -350,6 +366,14 @@ export const getSectionsInGeoBboxResponse = zod.object({
                     .object({
                       assetId: zod.string(),
                       gpsLonLat: zod.array(zod.number()).nullish(),
+                      location: zod
+                        .object({
+                          city: zod.string().nullish(),
+                          country: zod.string(),
+                          name: zod.string().nullish(),
+                          state: zod.string().nullish(),
+                        })
+                        .nullish(),
                       repFile: zod.object({
                         addedAt: zod.string().datetime({}),
                         assetRootId: zod.string(),
@@ -407,6 +431,14 @@ export const getSectionsInGeoBboxResponse = zod.object({
                           .object({
                             assetId: zod.string(),
                             gpsLonLat: zod.array(zod.number()).nullish(),
+                            location: zod
+                              .object({
+                                city: zod.string().nullish(),
+                                country: zod.string(),
+                                name: zod.string().nullish(),
+                                state: zod.string().nullish(),
+                              })
+                              .nullish(),
                             repFile: zod.object({
                               addedAt: zod.string().datetime({}),
                               assetRootId: zod.string(),
@@ -530,6 +562,14 @@ export const getSegmentsInGeoBboxResponse = zod.object({
                 .object({
                   assetId: zod.string(),
                   gpsLonLat: zod.array(zod.number()).nullish(),
+                  location: zod
+                    .object({
+                      city: zod.string().nullish(),
+                      country: zod.string(),
+                      name: zod.string().nullish(),
+                      state: zod.string().nullish(),
+                    })
+                    .nullish(),
                   repFile: zod.object({
                     addedAt: zod.string().datetime({}),
                     assetRootId: zod.string(),
@@ -587,6 +627,14 @@ export const getSegmentsInGeoBboxResponse = zod.object({
                       .object({
                         assetId: zod.string(),
                         gpsLonLat: zod.array(zod.number()).nullish(),
+                        location: zod
+                          .object({
+                            city: zod.string().nullish(),
+                            country: zod.string(),
+                            name: zod.string().nullish(),
+                            state: zod.string().nullish(),
+                          })
+                          .nullish(),
                         repFile: zod.object({
                           addedAt: zod.string().datetime({}),
                           assetRootId: zod.string(),
@@ -682,6 +730,14 @@ export const getTimelineSectionsResponse = zod.object({
                     .object({
                       assetId: zod.string(),
                       gpsLonLat: zod.array(zod.number()).nullish(),
+                      location: zod
+                        .object({
+                          city: zod.string().nullish(),
+                          country: zod.string(),
+                          name: zod.string().nullish(),
+                          state: zod.string().nullish(),
+                        })
+                        .nullish(),
                       repFile: zod.object({
                         addedAt: zod.string().datetime({}),
                         assetRootId: zod.string(),
@@ -739,6 +795,14 @@ export const getTimelineSectionsResponse = zod.object({
                           .object({
                             assetId: zod.string(),
                             gpsLonLat: zod.array(zod.number()).nullish(),
+                            location: zod
+                              .object({
+                                city: zod.string().nullish(),
+                                country: zod.string(),
+                                name: zod.string().nullish(),
+                                state: zod.string().nullish(),
+                              })
+                              .nullish(),
                             repFile: zod.object({
                               addedAt: zod.string().datetime({}),
                               assetRootId: zod.string(),
@@ -853,6 +917,14 @@ export const getTimelineSegmentsResponse = zod.object({
                 .object({
                   assetId: zod.string(),
                   gpsLonLat: zod.array(zod.number()).nullish(),
+                  location: zod
+                    .object({
+                      city: zod.string().nullish(),
+                      country: zod.string(),
+                      name: zod.string().nullish(),
+                      state: zod.string().nullish(),
+                    })
+                    .nullish(),
                   repFile: zod.object({
                     addedAt: zod.string().datetime({}),
                     assetRootId: zod.string(),
@@ -910,6 +982,14 @@ export const getTimelineSegmentsResponse = zod.object({
                       .object({
                         assetId: zod.string(),
                         gpsLonLat: zod.array(zod.number()).nullish(),
+                        location: zod
+                          .object({
+                            city: zod.string().nullish(),
+                            country: zod.string(),
+                            name: zod.string().nullish(),
+                            state: zod.string().nullish(),
+                          })
+                          .nullish(),
                         repFile: zod.object({
                           addedAt: zod.string().datetime({}),
                           assetRootId: zod.string(),

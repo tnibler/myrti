@@ -5,6 +5,7 @@
   import { getFileDetailsResponse } from '../../api/myrti.zod';
   import Button from '@lib/ui/Button.svelte';
   import InfoPanelMap from './InfoPanelMap.svelte';
+  import { Calendar, ImageIcon, MapPin, VideoIcon } from '@lucide/svelte';
 
   type Props = {
     asset: AssetWithSpe;
@@ -22,16 +23,101 @@
         entries.push([group, groupEntry]);
       }
     }
-    return entries;
+    let md = {
+      entries,
+      fileSize: result.exiftoolOutput.File.FileSize,
+    };
+    if (result.exiftoolOutput.QuickTime) {
+      md.video = {duration: result.exiftoolOutput.QuickTime.Duration};
+    }
+    return md
   });
+
+  const locale = 'en-GB';
+  const dateFmt = new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+  const timeFmt = new Intl.DateTimeFormat(locale, {
+    timeStyle: 'long',
+  });
+  const weekdayFmt = new Intl.DateTimeFormat(locale, {
+    weekday: 'long',
+  });
+  const assetDate = $derived(new Date(asset.takenDate));
+
+  function formatByteSize(n: number): string {
+    if (n >= 1 << 30) {
+      return Math.round(n / (1 << 30)) + ' GiB';
+    }
+    if (n >= 1 << 20) {
+      return Math.round(n / (1 << 20)) + ' MiB';
+    }
+    if (n >= 1 << 10) {
+      return Math.round(n / (1 << 10)) + ' kiB';
+    }
+    return n + ' B';
+  }
 </script>
 
-<div class="overflow-y-scroll p-2 h-full flex flex-col">
+<div class="overflow-y-scroll p-2 h-full flex flex-col gap-2">
+  <div class="flex">
+    {#if asset.assetType === 'image'}
+      <ImageIcon class="self-top mt-1 me-2" />
+    {:else}
+      <VideoIcon class="self-top mt-1 me-2" />
+    {/if}
+    <div class="flex flex-col">
+      <p class="text-lg">{asset.repFile.pathInRoot}</p>
+      {#await assetMetadata then metadata}
+        <p class="text-md">
+          {asset.repFile.width}x{asset.repFile.height}, {formatByteSize(metadata.fileSize)}
+        </p>
+        {#if metadata.video}
+          <p class="text-md">
+            {metadata.video.duration}s
+          </p>
+        {:else}
+
+        {/if}
+      {/await}
+    </div>
+  </div>
+
+  <div class="flex">
+    <Calendar class="self-top mt-1 me-2" />
+    <div class="flex flex-col">
+      <p class="text-lg">{dateFmt.format(assetDate)}</p>
+      <p>{timeFmt.format(assetDate)} ({weekdayFmt.format(assetDate)})</p>
+    </div>
+  </div>
+
+  {#if asset.location}
+    {@const loc = asset.location}
+    <div class="flex">
+      <MapPin class="self-top mt-1 me-2" />
+      <div class="flex flex-col">
+        {#if loc.name}
+          <p class="text-lg max-w-full text-ellipsis line-clamp-2">
+            {loc.name}
+          </p>
+        {/if}
+        {#if loc.city}
+          <p class="lg">{loc.city}</p>
+        {/if}
+        <p>{loc.country}</p>
+      </div>
+    </div>
+  {/if}
+
   {#if asset.gpsLonLat}
     <InfoPanelMap lonLat={asset.gpsLonLat} />
   {/if}
-  {#await assetMetadata then entries}
-    <ul>
+
+
+  {#await assetMetadata then metadata}
+    <ul class="mt-8">
       <li>
         {asset.repFile.pathInRoot}
       </li>
@@ -39,7 +125,7 @@
       <li>
         {dayjs.utc(asset.takenDate).format('LLL')}
       </li>
-      {#each entries as [key, value]}
+      {#each metadata.entries as [key, value]}
         <li>{key}: {value}</li>
       {/each}
     </ul>

@@ -25,7 +25,6 @@
       map.remove();
     };
   });
-  $inspect(lonLat);
 </script>
 
 <div class="w-[3/4] aspect-[3/2]">

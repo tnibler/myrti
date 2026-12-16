@@ -1,6 +1,5 @@
 use camino::Utf8PathBuf as PathBuf;
 use chrono::{DateTime, Utc};
-use eyre::{Report, eyre};
 
 use crate::model::DuplicateFileId;
 
@@ -39,20 +38,6 @@ pub struct Asset {
     pub base: AssetBase,
     pub rep_file: AssetFile,
     pub sp: AssetSpe,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct VideoAsset {
-    pub base: AssetBase,
-    pub rep_file: AssetFile,
-    pub video: Video,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ImageAsset {
-    pub base: AssetBase,
-    pub rep_file: AssetFile,
-    pub image: Image,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -130,84 +115,6 @@ pub struct CreateAssetVideo {
     pub audio_codec_name: Option<String>,
     pub max_iframe_interval: Option<i32>,
     pub frame_rate: Option<(i32, i32)>,
-}
-
-impl From<&ImageAsset> for Asset {
-    fn from(value: &ImageAsset) -> Self {
-        Asset {
-            base: value.base.clone(),
-            rep_file: value.rep_file.clone(),
-            sp: AssetSpe::Image(value.image.clone()),
-        }
-    }
-}
-
-impl From<&VideoAsset> for Asset {
-    fn from(value: &VideoAsset) -> Self {
-        Asset {
-            base: value.base.clone(),
-            rep_file: value.rep_file.clone(),
-            sp: AssetSpe::Video(value.video.clone()),
-        }
-    }
-}
-
-impl From<ImageAsset> for Asset {
-    fn from(value: ImageAsset) -> Self {
-        (&value).into()
-    }
-}
-
-impl From<VideoAsset> for Asset {
-    fn from(value: VideoAsset) -> Self {
-        (&value).into()
-    }
-}
-
-impl TryFrom<&Asset> for VideoAsset {
-    type Error = Report;
-
-    fn try_from(value: &Asset) -> std::result::Result<Self, Self::Error> {
-        match &value.sp {
-            AssetSpe::Image(_) => Err(eyre!("not a video")),
-            AssetSpe::Video(video) => Ok(VideoAsset {
-                base: value.base.clone(),
-                rep_file: value.rep_file.clone(),
-                video: video.clone(),
-            }),
-        }
-    }
-}
-
-impl TryFrom<Asset> for VideoAsset {
-    type Error = Report;
-
-    fn try_from(value: Asset) -> std::result::Result<Self, Self::Error> {
-        (&value).try_into()
-    }
-}
-
-impl TryFrom<&Asset> for ImageAsset {
-    type Error = Report;
-
-    fn try_from(value: &Asset) -> std::result::Result<Self, Self::Error> {
-        match &value.sp {
-            AssetSpe::Image(image) => Ok(ImageAsset {
-                base: value.base.clone(),
-                rep_file: value.rep_file.clone(),
-                image: image.clone(),
-            }),
-            AssetSpe::Video(_) => Err(eyre!("not an image")),
-        }
-    }
-}
-
-impl TryFrom<Asset> for ImageAsset {
-    type Error = Report;
-
-    fn try_from(value: Asset) -> std::result::Result<Self, Self::Error> {
-        (&value).try_into()
-    }
 }
 
 impl From<Vec<u8>> for FFProbeOutput {

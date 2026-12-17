@@ -8,13 +8,13 @@ use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 use tracing::instrument;
 
-use myrti_data::db::{self, DbPool, PooledDbConn};
+use myrti_data::db::{DbPool, PooledDbConn};
 use myrti_data::model::{AssetId, AssetRootDirId, AssetSpe, FileId};
 use myrti_data::{interact, repository};
 
 use crate::actor::reverse_geocode::RevGeocodeActorHandle;
 use crate::core::image_processor::{ImageJob, ImageJobProcessor, ImageJobResult};
-use crate::core::job_control::{JobError, JobId};
+use crate::core::job_control::JobError;
 use crate::core::map_tiles::{MapTiles, MapTilesDownloader};
 use crate::core::video_processor::{VideoJob, VideoJobProcessor, VideoJobResult};
 use crate::{

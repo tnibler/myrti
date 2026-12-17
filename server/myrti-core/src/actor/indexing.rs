@@ -14,7 +14,7 @@ use myrti_data::model::{AssetId, AssetRootDir, AssetRootDirId};
 use myrti_data::{interact, repository};
 
 use crate::config::Config;
-use crate::{config, processing::indexing::try_index_file};
+use crate::processing::indexing::try_index_file;
 
 #[derive(Debug)]
 pub enum MsgFromIndexing {

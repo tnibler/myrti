@@ -14,7 +14,7 @@ use tracing::{Instrument, trace};
 
 use myrti_core::{
     catalog::storage_key,
-    processing::{process_control::ProcessControl, video::dash_index},
+    processing::video::dash_index,
 };
 use myrti_data::{interact, model, repository};
 

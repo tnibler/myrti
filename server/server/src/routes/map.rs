@@ -57,9 +57,7 @@ async fn get_map_info(State(app_state): State<SharedState>) -> ApiResult<Json<Ma
 #[utoipa::path(get, path = "/api/map/assetPoints", responses((status=200, body=String)))]
 async fn get_all_assets_geojson(State(app_state): State<SharedState>) -> ApiResult<Response> {
     let conn = app_state.pool.get().await?;
-    let geojson = interact!(conn, move |conn| repository::asset::get_all_assets_geojson(
-        conn
-    ))
+    let geojson = interact!(conn, repository::asset::get_all_assets_geojson)
     .await??;
     let headers = [(CONTENT_TYPE, "application/geo+json")];
     Ok((headers, geojson).into_response())

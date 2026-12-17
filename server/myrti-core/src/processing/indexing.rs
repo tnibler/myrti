@@ -1,5 +1,3 @@
-use std::io::Read;
-
 use camino::{Utf8Path as Path, Utf8PathBuf as PathBuf};
 use chrono::{DateTime, Local, Utc};
 use eyre::{Context, Result, eyre};
@@ -8,7 +6,6 @@ use myrti_data::db::{DbPool, PooledDbConn};
 use myrti_data::model::*;
 use myrti_data::repository::duplicate_asset::NewDuplicateFile;
 use myrti_data::{interact, repository};
-use tokio::io::AsyncReadExt;
 
 use crate::processing::media_metadata::exiftool;
 use crate::processing::video::ffprobe_get_streams;
@@ -214,10 +211,13 @@ async fn index_file(
         .await
         .wrap_err("could not open asset file")?;
     #[cfg(feature = "__private-test")]
-    let hash = tokio::io::BufReader::new(file)
-        .read_u64()
-        .await
-        .expect("error reading 8 bytes of hash from file");
+    let hash = {
+        use tokio::io::AsyncReadExt;
+        tokio::io::BufReader::new(file)
+            .read_u64()
+            .await
+            .expect("error reading 8 bytes of hash from file")
+    };
     #[cfg(not(feature = "__private-test"))]
     let hash =
         processing::hash::hash_file(std::io::BufReader::new(file.try_into_std().unwrap())).await?;

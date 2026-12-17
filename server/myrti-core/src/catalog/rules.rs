@@ -13,7 +13,7 @@ use myrti_data::model::{
 };
 use myrti_data::repository::asset::AssetHasThumbnails;
 
-use crate::catalog::encoding_target::{self, Scale};
+use crate::catalog::encoding_target::Scale;
 use crate::{
     catalog::{
         encoding_target::{CodecTarget, VideoEncodingTarget, audio_codec_name, av1},
@@ -454,7 +454,7 @@ async fn check_create_ghi_task(
                     conn,
                     file_id,
                     OriginalStreaming {
-                        is_streamable: is_streamable,
+                        is_streamable,
                         is_done: false,
                     },
                 )

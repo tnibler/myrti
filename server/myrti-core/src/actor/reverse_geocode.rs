@@ -477,7 +477,10 @@ impl GeocodingDotInfoClient {
                     let until = Instant::now() + retry_after;
                     self.state = State::ErrorUntil(until);
                     return Err(GeocodingDotInfoError::ErrorWaitUntil(
-                        eyre!("API returned error: {other}"),
+                        eyre!(
+                            "API returned error {other}: {}",
+                            body.error.message.unwrap_or_default()
+                        ),
                         until,
                     ));
                 }
@@ -825,7 +828,7 @@ fn coord_bbox<'a>(
             lat_max,
             lon_max,
         }),
-        _ => return Err(eyre!("invalid GeoJson polygon")),
+        _ => Err(eyre!("invalid GeoJson polygon")),
     }
 }
 fn geom_bbox(geometry: &geojson::Geometry) -> Result<GeoBbox> {
@@ -849,10 +852,7 @@ fn geom_bbox(geometry: &geojson::Geometry) -> Result<GeoBbox> {
             coord_bbox(coordinates.iter().filter_map(|it| it.first()).flatten())
         }
         geojson::GeometryValue::GeometryCollection { geometries } => {
-            let boxes: Vec<GeoBbox> = geometries
-                .iter()
-                .map(|geom| geom_bbox(geom))
-                .try_collect()?;
+            let boxes: Vec<GeoBbox> = geometries.iter().map(geom_bbox).try_collect()?;
             boxes
                 .into_iter()
                 .reduce(|a, b| a.union(&b))

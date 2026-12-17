@@ -3,6 +3,7 @@ use eyre::{Context, Result};
 
 use crate::db::DbConn;
 
+#[allow(non_snake_case)]
 mod schema;
 
 pub fn insert_tile(conn: &mut DbConn, z: u8, x: u32, y: u32, data: &[u8]) -> Result<()> {

@@ -1,6 +1,6 @@
 use std::ffi::OsString;
 
-use eyre::{Context, Result, eyre};
+use eyre::{Context, Result};
 use itertools::Itertools;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

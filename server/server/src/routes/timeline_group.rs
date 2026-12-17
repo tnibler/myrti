@@ -1,7 +1,7 @@
 use axum::{
     Json, Router,
     extract::{Path, State},
-    routing::{delete, patch, post},
+    routing::{patch, post},
 };
 use chrono::{DateTime, Utc};
 use eyre::{Context, Result, eyre};

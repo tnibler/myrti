@@ -1,4 +1,3 @@
-use std::fmt::Write;
 
 use crate::catalog::{
     encoding_target::{CodecTarget, Scale, VideoEncodingTarget},

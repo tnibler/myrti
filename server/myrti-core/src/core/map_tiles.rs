@@ -195,8 +195,8 @@ async fn download_tiles(
         }
         tracing::trace!("check missing tiles at zoom {zoom}");
         let tiles = interact!(conn, move |conn| {
-            let result = repository::asset::get_asset_webmercator_tiles(conn, zoom);
-            result
+            
+            repository::asset::get_asset_webmercator_tiles(conn, zoom)
         })
         .await??;
         if !tiles.is_empty() {

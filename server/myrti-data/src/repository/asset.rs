@@ -3,8 +3,8 @@ use std::borrow::Cow;
 use camino::Utf8Path as Path;
 use chrono::Utc;
 use diesel::connection::SimpleConnection;
-use diesel::dsl::{json, json_extract_string, update};
-use diesel::sql_types::{Integer, Json, Nullable, Text};
+use diesel::dsl::{json, update};
+use diesel::sql_types::{Integer, Json, Text};
 use diesel::{insert_into, prelude::*};
 use eyre::{Context, Result, eyre};
 use itertools::Itertools;
@@ -877,7 +877,7 @@ pub fn set_asset_max_iframe_interval(
     asset_id: AssetId,
     interval: Option<f64>,
 ) -> Result<()> {
-    use schema::Asset;
+    
     todo!()
     // diesel::update(Asset::table.filter(Asset::asset_id.eq(asset_id.0))).set(Asset::h)
 }
@@ -1102,9 +1102,9 @@ pub fn get_assets_bounding_box(conn: &mut DbConn) -> Result<Option<GeoBbox>> {
         (None, None, None, None) => Ok(None),
         columns => {
             tracing::error!(?columns);
-            return Err(eyre!(
+            Err(eyre!(
                 "illegal result row: min/max lat/lon must be all non-null or all null"
-            ));
+            ))
         }
     }
 }

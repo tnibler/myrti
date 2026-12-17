@@ -252,14 +252,13 @@
   let timelineScrollWrapper: HTMLElement | null = $state(null);
 </script>
 
-<div class="flex flex-row h-full w-full">
-  <div id="mapContainer" class="h-full flex-2"></div>
+<div class="flex flex-row w-full h-full min-h-0 min-w-0 overflow-hidden">
+  <div id="mapContainer" class="relative flex-[2_1_0%] min-w-0 min-h-0 overflow-hidden"></div>
+
   {#if isTimelineOpen && dataSource !== null}
-    <aside class="flex flex-col max-h-full flex-1 lg:min-w-1/2 min-w-1/3 p-1">
-      <div class="flex flex-row items-center justify-between">
-        <div>
-          {timeline.totalNumAssets} items
-        </div>
+    <aside class="flex flex-col flex-1 min-w-0 min-h-0 lg:min-w-1/2 min-w-1/3 p-1 overflow-hidden">
+      <div class="flex flex-row items-center justify-between shrink-0">
+        <div>{timeline.totalNumAssets} items</div>
         <button
           class="p-1 hover:bg-gray-200 rounded-full"
           title={intl('close')}
@@ -270,7 +269,8 @@
           <X />
         </button>
       </div>
-      <div class="min-h-0 h-full max-h-full w-full">
+
+      <div class="flex-1 min-h-0 min-w-0 overflow-hidden">
         <TimelineGrid
           {timeline}
           {openedAssetId}

@@ -144,8 +144,8 @@ impl Test {
         } = make_app(SetupConfig {
             config: config.clone(),
             config_dir: "config_directory".into(),
-            db_url: tempdir.path().join("myrti_media.db").as_str(),
-            tile_db_url: Some(tempdir.path().join("map_tiles.db").into()),
+            db_url: tempdir.path().join("myrti_media.db").into_string(),
+            tile_db_url: tempdir.path().join("map_tiles.db").into_string(),
             storage,
         })
         .await

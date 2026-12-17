@@ -33,7 +33,8 @@ struct TomlConfig {
     pub asset_dirs: Vec<TomlAssetDir>,
     #[serde(rename = "DataDir")]
     pub data_dir: TomlDataDir,
-    pub database_path: Option<String>,
+    pub database_dir: Option<String>,
+    pub map_database_dir: Option<String>,
     #[serde(rename = "BinPaths")]
     pub bin_paths: Option<TomlBinPaths>,
     pub address: Option<String>,
@@ -91,6 +92,7 @@ pub struct Config {
     pub asset_dirs: Vec<AssetDir>,
     pub data_dir: DataDir,
     pub db_path: PathBuf,
+    pub tile_db_path: PathBuf,
     pub bin_paths: BinPaths,
     pub address: Option<String>,
     pub port: Option<u16>,
@@ -163,14 +165,21 @@ pub async fn read_config(path: &Path) -> Result<Config> {
     let address = toml_config.address;
     let port: Option<u16> = toml_config.port;
     let db_path = toml_config
-        .database_path
+        .database_dir
         .map(PathBuf::from)
-        .unwrap_or_else(|| data_dir.path.join("myrti_media.db"));
+        .unwrap_or_else(|| data_dir.path.clone())
+        .join("myrti_media.db");
+    let tile_db_path = toml_config
+        .map_database_dir
+        .map(PathBuf::from)
+        .unwrap_or_else(|| data_dir.path.clone())
+        .join("myrti_maps.db");
     let auto_download_maps = toml_config.auto_download_maps.unwrap_or(false);
     Ok(Config {
         asset_dirs,
         data_dir,
         db_path,
+        tile_db_path,
         bin_paths,
         address,
         port,

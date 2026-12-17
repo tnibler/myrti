@@ -109,6 +109,7 @@ async fn main() -> Result<()> {
             .with_context(|| format!("error creating data directory at {}", data_dir))?;
     }
     let db_path = config.db_path.clone();
+    let tile_db_path = config.tile_db_path.clone();
 
     let data_dir_canon = match config.data_dir.path.canonicalize_utf8() {
         Ok(p) => p,
@@ -164,8 +165,8 @@ async fn main() -> Result<()> {
         config: Mutex::new(config).into(),
         storage,
         config_dir,
-        db_url: db_path.as_str(),
-        tile_db_url: None,
+        db_url: db_path.into_string(),
+        tile_db_url: tile_db_path.into_string(),
     })
     .await?;
 

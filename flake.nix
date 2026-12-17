@@ -41,7 +41,7 @@
         src = ./web;
         pnpm = pkgs.pnpm_11;
         fetcherVersion = 4; # See https://nixos.org/manual/nixpkgs/stable/#javascript-pnpm-fetcherVersion
-        hash = "sha256-Wdoh3V3jTs0zipybwK2rYd4RoRoZ5mOKt1zuHaNTQxc=";
+        hash = "sha256-lCJL3H7rfhOcK62qZmGerjKzi7lIf6ZohYp9OHc6S2k=";
       };
 
       myrtiWeb = pkgs.stdenv.mkDerivation {

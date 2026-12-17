@@ -86,6 +86,7 @@
           exiftool
         ];
 
+        LIBSQLITE3_FLAGS = "-DSQLITE_ENABLE_MATH_FUNCTIONS";
         CFLAGS = "-DJEMALLOC_STRERROR_R_RETURNS_CHAR_WITH_GNU_SOURCE";
         LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
       };

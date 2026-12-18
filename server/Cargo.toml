@@ -6,10 +6,6 @@ members = [
   "server",
 ]
 
-[workspace.package]
-version = "0.1.0"
-edition = "2024"
-
 [workspace.dependencies]
 camino = { version = "1.1.6", features = ["serde1"] }
 chrono = { version = "0.4.28", features = ["serde"] }

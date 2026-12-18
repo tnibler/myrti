@@ -26,7 +26,8 @@ use crate::{
         TimelineGroupId, TimelineSectionId,
     },
     repository::asset::{
-        GeocodeFields, assemble_geocode, join_geocode_results, select_geocode_fields,
+        GeocodeFields, GeotagFields, assemble_geocode, assemble_geotag, join_geocode_results,
+        select_geocode_fields, select_geotag_fields,
     },
 };
 
@@ -255,7 +256,7 @@ pub fn get_segments_in_section(
 
 #[declare_sql_function]
 extern "SQL" {
-    fn coalesce(a: Nullable<Double>, b: Nullable<Double>) -> Nullable<Double>;
+    fn coalesce<T: diesel::sql_types::SingleValue>(a: Nullable<T>, b: Nullable<T>) -> Nullable<T>;
 }
 
 pub fn get_months_in_geo_bbox(conn: &mut DbConn, bbox: &GeoBbox) -> Result<Vec<TimelineMonth>> {
@@ -421,7 +422,8 @@ fn get_segments_in_section_impl(
     geo_bbox: Option<&GeoBbox>,
 ) -> Result<Vec<TimelineSegment>> {
     use schema::{
-        Asset, AssetFile, GeoIndex, ImageFile, ImageRepresentationsJson, TimelineItem, VideoFile,
+        Asset, AssetFile, AssetGeotag, GeoIndex, ImageFile, ImageRepresentationsJson, TimelineItem,
+        VideoFile,
     };
     let mut query = TimelineItem::table
         .inner_join(Asset::table)
@@ -433,6 +435,12 @@ fn get_segments_in_section_impl(
                 .on(ImageRepresentationsJson::file_id.eq(ImageFile::file_id)),
         )
         .left_outer_join(join_geocode_results())
+        .left_outer_join(
+            AssetGeotag::table.on(AssetGeotag::asset_id.nullable().eq(coalesce(
+                Asset::geotag_source_id,
+                Asset::asset_id.nullable(),
+            ))),
+        )
         .order_by(timeline_order_by())
         .filter(Asset::is_hidden.eq(0))
         .into_boxed();
@@ -455,9 +463,15 @@ fn get_segments_in_section_impl(
         );
     }
     let query_start = Instant::now();
-    let rows: Vec<(RowTimelineSegmentInSection, GeocodeFields, Option<String>)> = query
+    let rows: Vec<(
+        RowTimelineSegmentInSection,
+        GeotagFields,
+        GeocodeFields,
+        Option<String>,
+    )> = query
         .select((
             RowTimelineSegmentInSection::as_select(),
+            select_geotag_fields(),
             select_geocode_fields(),
             ImageRepresentationsJson::image_representations.nullable(),
         ))
@@ -468,19 +482,19 @@ fn get_segments_in_section_impl(
     let processing_start = Instant::now();
     let segments: Vec<TimelineSegment> = rows
         .into_iter()
-        .group_by(|(row, _, _)| row.timeline_item.segment_id)
+        .group_by(|(row,_, _, _)| row.timeline_item.segment_id)
         .into_iter()
         .map(|(segment_id, segment_rows)| {
             let mut first_row: Option<_> = None;
             let mut items: Vec<AssetsInTimeline> = Vec::default();
-            for (row, geocode_fields, image_repr_json) in segment_rows {
+            for (row, geotag_fields, geocode_fields, image_repr_json) in segment_rows {
                 if first_row.is_none() {
                     first_row = Some(row.clone());
                 }
                 let asset_base: model::AssetBase = row.asset.try_into()?;
                 let (sp, extra) = match (row.image_file, row.video_file, image_repr_json) {
                     (Some(image), None, image_repr_json) => {
-                        let sp =AssetSpe::Image(Image {
+                        let sp = AssetSpe::Image(Image {
                             file_id: FileId(row.asset_file.file_id),
                             image_format_name: image.image_format_name,
                         });
@@ -497,6 +511,7 @@ fn get_segments_in_section_impl(
                     base: asset_base,
                     rep_file: row.asset_file.try_into()?,
                     sp,
+                    geotag: assemble_geotag(geotag_fields)?,
                     geocode: assemble_geocode(geocode_fields),
                 };
                 match (

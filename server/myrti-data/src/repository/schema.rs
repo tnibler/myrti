@@ -32,9 +32,16 @@ diesel::table! {
         timezone_info -> Integer,
         series_id -> Nullable<BigInt>,
         is_series_selection -> Nullable<Integer>,
+        geotag_source_id -> Nullable<BigInt>,
+    }
+}
+
+diesel::table! {
+    AssetGeotag (asset_id) {
+        asset_id -> BigInt,
+        gps_source -> Integer,
         gps_latitude -> Nullable<BigInt>,
         gps_longitude -> Nullable<BigInt>,
-        gps_source -> Integer,
     }
 }
 
@@ -356,6 +363,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     TimelineSection,
     TimelineMonth,
     DeletedAutoAssetSeries,
+    AssetGeotag,
     VideoFile,
     TimelineItem,
     AssetsInTimelineGroup,

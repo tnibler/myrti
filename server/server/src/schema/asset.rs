@@ -36,11 +36,18 @@ pub struct AssetFile {
 pub struct Asset {
     pub asset_id: AssetId,
     pub taken_date: DateTime<Utc>,
-    pub gps_lon_lat: Option<[f64; 2]>,
+    pub geotag: Option<AssetGeotag>,
     pub location: Option<AssetLocation>,
 
     // #[serde(flatten)]
     pub rep_file: AssetFile,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetGeotag {
+    pub lon_lat: Option<[f64; 2]>,
+    pub geotag_source_id: Option<AssetId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -125,10 +132,12 @@ impl From<model::Asset> for Asset {
             asset_id: value.base.id.into(),
             taken_date: value.base.taken_date,
             rep_file: value.rep_file.clone().into(),
-            gps_lon_lat: value
-                .base
-                .gps_coordinates
-                .map(|coords| [coords.lon as f64 * 1e-9, coords.lat as f64 * 1e-9]),
+            geotag: value.geotag.map(|geotag| AssetGeotag {
+                lon_lat: geotag.gps_coords.map(|model::GpsCoordsFixed { lat, lon }| {
+                    [lon as f64 * 1e-9, lat as f64 * 1e-9]
+                }),
+                geotag_source_id: value.base.geotag_source_id.map(AssetId::from),
+            }),
             location: value.geocode.map(|v| v.to_owned().into()),
         }
     }

@@ -5,10 +5,7 @@ use chrono::{DateTime, FixedOffset, Utc};
 use eyre::eyre;
 use serde::Serialize;
 
-use crate::{
-    model::{AssetSeriesId, FileId, MirrorCorrection, RotationCorrection},
-    repository::db_entity::GpsSource,
-};
+use crate::model::{AssetSeriesId, FileId, MirrorCorrection, RotationCorrection};
 
 use super::{AssetId, AssetRootDirId, AssetType};
 
@@ -38,8 +35,7 @@ pub struct AssetBase {
     pub is_hidden: bool,
     pub taken_date: DateTime<Utc>,
     pub timestamp_info: TimestampInfo,
-    pub gps_coordinates: Option<GpsCoordsFixed>,
-    pub gps_source: GpsSource,
+    pub geotag_source_id: Option<AssetId>,
     pub in_series: Option<InSeries>,
 }
 

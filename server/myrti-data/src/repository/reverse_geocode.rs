@@ -8,11 +8,8 @@ use diesel::{
 use eyre::{Context, Result};
 
 use crate::{
-    db::DbConn,
-    model::{AssetId, GpsCoords, GpsCoordsFixed, RevGeocodeResultId},
-    repository::{
-        schema::{self, RevGeocodeIndex},
-        timeline::GeoBbox,
+    db::DbConn, model::{AssetId, GpsCoords, GpsCoordsFixed, GpsSource, RevGeocodeResultId}, repository::{
+        asset::join_asset_geotag, schema::{self, RevGeocodeIndex}, timeline::GeoBbox,
     },
 };
 
@@ -113,20 +110,22 @@ pub fn get_assets_without_rev_geocode(
     conn: &mut DbConn,
     limit: i64,
 ) -> Result<Vec<(AssetId, GpsCoords)>> {
-    use schema::{Asset, AssetGeocode};
+    use schema::{Asset, AssetGeocode, AssetGeotag};
     let rows: Vec<(i64, i64, i64)> = Asset::table
+        .inner_join(join_asset_geotag())
+        .filter(AssetGeotag::gps_source.ne(GpsSource::ExifLooksInvalid))
         .filter(
-            Asset::gps_latitude
+            AssetGeotag::gps_latitude
                 .is_not_null()
-                .and(Asset::gps_longitude.is_not_null())
+                .and(AssetGeotag::gps_longitude.is_not_null())
                 .and(not(exists(
                     AssetGeocode::table.filter(AssetGeocode::asset_id.eq(Asset::asset_id)),
                 ))),
         )
         .select((
             Asset::asset_id,
-            Asset::gps_latitude.assume_not_null(),
-            Asset::gps_longitude.assume_not_null(),
+            AssetGeotag::gps_latitude.assume_not_null(),
+            AssetGeotag::gps_longitude.assume_not_null(),
         ))
         .limit(limit)
         .load(conn)

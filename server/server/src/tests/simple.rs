@@ -10,7 +10,7 @@ use axum::{
 use camino::{Utf8Path as Path, Utf8PathBuf as PathBuf};
 use camino_tempfile_ext::prelude::*;
 use chrono::DateTime;
-use claims::{assert_err, assert_some_eq};
+use claims::{assert_err, assert_ok, assert_some_eq};
 use eyre::Result;
 
 use http_body_util::BodyExt;
@@ -402,6 +402,14 @@ async fn timeline_group_basic() {
             .unwrap();
         assert_eq!(group_for_asset.id, group_id);
         assert_eq!(group_for_asset.name.as_deref(), Some("test group"));
+
+        let geojson = test
+            .db_query(repository::asset::get_all_assets_geojson)
+            .await
+            .unwrap();
+        _ = assert_ok!(geojson.parse::<serde_json::Value>());
+        let geojson: String = test.app.get("/api/map/assetPoints").await.text().await;
+        _ = assert_ok!(geojson.parse::<serde_json::Value>());
         group_for_asset
     };
 
@@ -1066,12 +1074,6 @@ pub trait RouterTestExt {
         T: Serialize;
 }
 
-pub trait ResponseTestExt {
-    async fn json<T>(self) -> T
-    where
-        T: DeserializeOwned;
-}
-
 impl RouterTestExt for Router<()> {
     async fn get(&mut self, url: impl AsRef<str>) -> Response<Body> {
         let req = axum::http::Request::get(url.as_ref())
@@ -1120,6 +1122,12 @@ impl RouterTestExt for Router<()> {
             .unwrap()
     }
 }
+pub trait ResponseTestExt {
+    async fn json<T>(self) -> T
+    where
+        T: DeserializeOwned;
+    async fn text(self) -> String;
+}
 
 impl ResponseTestExt for Response<Body> {
     async fn json<T>(self) -> T
@@ -1129,5 +1137,18 @@ impl ResponseTestExt for Response<Body> {
         assert_eq!(self.status(), StatusCode::OK);
         let b = self.into_body().collect().await.unwrap().to_bytes();
         serde_json::from_slice(&b).unwrap()
+    }
+
+    async fn text(self) -> String {
+        assert_eq!(self.status(), StatusCode::OK);
+        String::try_from(
+            self.into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap()
     }
 }

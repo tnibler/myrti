@@ -32,9 +32,16 @@ diesel::table! {
         timezone_info -> Integer,
         series_id -> Nullable<BigInt>,
         is_series_selection -> Nullable<Integer>,
+        geotag_source_id -> Nullable<BigInt>,
+    }
+}
+
+diesel::table! {
+    AssetGeotag (asset_id) {
+        asset_id -> BigInt,
+        gps_source -> Integer,
         gps_latitude -> Nullable<BigInt>,
         gps_longitude -> Nullable<BigInt>,
-        gps_source -> Integer,
     }
 }
 
@@ -331,8 +338,6 @@ diesel::joinable!(AssetsInTimelineGroup -> TimelineGroup (group_id));
 diesel::joinable!(GeoIndex -> Asset (asset_id));
 diesel::joinable!(GeoIndex -> TimelineItem (asset_id));
 diesel::joinable!(RevGeocodeIndex -> RevGeocodeResult (result_id));
-diesel::joinable!(AssetGeocode -> Asset (asset_id));
-diesel::joinable!(AssetGeocode -> TimelineItem (asset_id));
 diesel::joinable!(AssetGeocode -> RevGeocodeResult (geocode_result_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
@@ -356,6 +361,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     TimelineSection,
     TimelineMonth,
     DeletedAutoAssetSeries,
+    AssetGeotag,
     VideoFile,
     TimelineItem,
     AssetsInTimelineGroup,

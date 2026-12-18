@@ -111,8 +111,8 @@
     </div>
   {/if}
 
-  {#if asset.gpsLonLat}
-    <InfoPanelMap lonLat={asset.gpsLonLat} />
+  {#if asset.geotag && asset.geotag.lonLat}
+    <InfoPanelMap lonLat={asset.geotag.lonLat} />
   {/if}
 
 

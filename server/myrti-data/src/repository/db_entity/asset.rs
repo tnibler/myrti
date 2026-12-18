@@ -1,20 +1,21 @@
-use std::borrow::Cow;
 use camino::Utf8PathBuf as PathBuf;
 use chrono::FixedOffset;
 use diesel::prelude::*;
 use diesel::types::Enum;
 use eyre::{Context, Result, eyre};
+use std::borrow::Cow;
 
 use crate::model::{
-    AssetBase, AssetFile, AssetId, AssetPathOnDisk, AssetRootDirId, AssetSeriesId, FileId,
-    GpsCoordsFixed, Image, InSeries, OriginalStreaming, Size, TimestampInfo, Video,
+    AssetBase, AssetFile, AssetId, AssetPathOnDisk, AssetRootDirId, AssetSeriesId, FileId, Image,
+    InSeries, OriginalStreaming, Size, TimestampInfo, Video,
 };
+use crate::repository::schema;
 use crate::repository::util::{datetime_from_db_repr, hash_vec8_to_u64};
 
 #[derive(
     Debug, Clone, PartialEq, Eq, Identifiable, Queryable, QueryableByName, Selectable, Associations,
 )]
-#[diesel(table_name = super::super::schema::AssetFile)]
+#[diesel(table_name = schema::AssetFile)]
 #[diesel(primary_key(file_id))]
 #[diesel(belongs_to(DbAsset, foreign_key = asset_id))]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
@@ -67,7 +68,7 @@ pub enum MirrorCorrection {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Identifiable, Queryable, QueryableByName, Selectable)]
-#[diesel(table_name = super::super::schema::Asset)]
+#[diesel(table_name = schema::Asset)]
 #[diesel(primary_key(asset_id))]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
 pub struct DbAsset {
@@ -80,6 +81,17 @@ pub struct DbAsset {
     pub taken_date: i64,
     pub timezone_offset: Option<String>,
     pub timezone_info: i32,
+    pub geotag_source_id: Option<i64>,
+}
+
+#[derive(
+    Debug, Clone, PartialEq, Eq, Identifiable, Queryable, QueryableByName, Selectable, Insertable,
+)]
+#[diesel(table_name = schema::AssetGeotag)]
+#[diesel(primary_key(asset_id))]
+#[diesel(check_for_backend(diesel::sqlite::Sqlite))]
+pub struct DbAssetGeotag {
+    pub asset_id: i64,
     pub gps_latitude: Option<i64>,
     pub gps_longitude: Option<i64>,
     pub gps_source: GpsSource,
@@ -97,12 +109,13 @@ pub enum AssetType {
 pub enum GpsSource {
     Exif = 0,
     User = 1,
+    ExifLooksInvalid = 2,
 }
 
 #[derive(
     Debug, Clone, PartialEq, Eq, Identifiable, Queryable, QueryableByName, Selectable, Associations,
 )]
-#[diesel(table_name = super::super::schema::ImageFile)]
+#[diesel(table_name = schema::ImageFile)]
 #[diesel(primary_key(file_id))]
 #[diesel(belongs_to(DbAssetFile, foreign_key = file_id))]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
@@ -123,7 +136,7 @@ pub enum IsOriginalStreamable {
 #[derive(
     Debug, Clone, PartialEq, Eq, Identifiable, Queryable, QueryableByName, Selectable, Associations,
 )]
-#[diesel(table_name = super::super::schema::VideoFile)]
+#[diesel(table_name = schema::VideoFile)]
 #[diesel(primary_key(file_id))]
 #[diesel(belongs_to(DbAssetFile, foreign_key = file_id))]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
@@ -172,13 +185,6 @@ impl TryFrom<DbAsset> for AssetBase {
     fn try_from(value: DbAsset) -> Result<Self, Self::Error> {
         let timestamp_info =
             from_db_timezone_info(value.timezone_info, value.timezone_offset.as_deref())?;
-        let coords = match (value.gps_latitude, value.gps_longitude) {
-            (Some(lat), Some(lon)) => Some(GpsCoordsFixed { lat, lon }),
-            (None, None) => None,
-            _ => {
-                panic!("Asset only has one of gps lat/lon, db constraints should disallow this")
-            }
-        };
         let in_series = match (value.series_id, value.is_series_selection) {
             (Some(series_id), Some(is_selection)) => Some(InSeries {
                 series_id: AssetSeriesId(series_id),
@@ -198,8 +204,7 @@ impl TryFrom<DbAsset> for AssetBase {
             is_hidden: value.is_hidden != 0,
             taken_date: datetime_from_db_repr(value.taken_date)?,
             timestamp_info,
-            gps_coordinates: coords,
-            gps_source: value.gps_source,
+            geotag_source_id: value.geotag_source_id.map(AssetId),
             in_series,
         })
     }
@@ -257,7 +262,7 @@ impl TryFrom<DbImageFile> for Image {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Insertable)]
-#[diesel(table_name = super::super::schema::AssetFile)]
+#[diesel(table_name = schema::AssetFile)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
 pub struct DbInsertAssetFile<'a> {
     pub file_id: Option<i64>,
@@ -277,7 +282,7 @@ pub struct DbInsertAssetFile<'a> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Insertable)]
-#[diesel(table_name = super::super::schema::Asset)]
+#[diesel(table_name = schema::Asset)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
 pub struct DbInsertAsset<'a> {
     pub asset_id: Option<i64>,
@@ -287,13 +292,11 @@ pub struct DbInsertAsset<'a> {
     pub taken_date: i64,
     pub timezone_offset: Option<Cow<'a, str>>,
     pub timezone_info: i32,
-    pub gps_latitude: Option<i64>,
-    pub gps_longitude: Option<i64>,
-    pub gps_source: GpsSource,
+    pub geotag_source_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Insertable)]
-#[diesel(table_name = super::super::schema::VideoFile)]
+#[diesel(table_name = schema::VideoFile)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
 pub struct DbInsertVideoFile<'a> {
     pub file_id: i64,

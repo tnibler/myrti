@@ -39,7 +39,12 @@ export const getAlbumDetailsResponse = zod.object({
           asset: zod
             .object({
               assetId: zod.string(),
-              gpsLonLat: zod.array(zod.number()).nullish(),
+              geotag: zod
+                .object({
+                  geotagSourceId: zod.string().nullish(),
+                  lonLat: zod.array(zod.number()).nullish(),
+                })
+                .nullish(),
               location: zod
                 .object({
                   city: zod.string().nullish(),
@@ -150,7 +155,12 @@ export const getAssetParams = zod.object({
 
 export const getAssetResponse = zod.object({
   assetId: zod.string(),
-  gpsLonLat: zod.array(zod.number()).nullish(),
+  geotag: zod
+    .object({
+      geotagSourceId: zod.string().nullish(),
+      lonLat: zod.array(zod.number()).nullish(),
+    })
+    .nullish(),
   location: zod
     .object({
       city: zod.string().nullish(),
@@ -365,7 +375,12 @@ export const getSectionsInGeoBboxResponse = zod.object({
                   zod
                     .object({
                       assetId: zod.string(),
-                      gpsLonLat: zod.array(zod.number()).nullish(),
+                      geotag: zod
+                        .object({
+                          geotagSourceId: zod.string().nullish(),
+                          lonLat: zod.array(zod.number()).nullish(),
+                        })
+                        .nullish(),
                       location: zod
                         .object({
                           city: zod.string().nullish(),
@@ -430,7 +445,12 @@ export const getSectionsInGeoBboxResponse = zod.object({
                         zod
                           .object({
                             assetId: zod.string(),
-                            gpsLonLat: zod.array(zod.number()).nullish(),
+                            geotag: zod
+                              .object({
+                                geotagSourceId: zod.string().nullish(),
+                                lonLat: zod.array(zod.number()).nullish(),
+                              })
+                              .nullish(),
                             location: zod
                               .object({
                                 city: zod.string().nullish(),
@@ -561,7 +581,12 @@ export const getSegmentsInGeoBboxResponse = zod.object({
               zod
                 .object({
                   assetId: zod.string(),
-                  gpsLonLat: zod.array(zod.number()).nullish(),
+                  geotag: zod
+                    .object({
+                      geotagSourceId: zod.string().nullish(),
+                      lonLat: zod.array(zod.number()).nullish(),
+                    })
+                    .nullish(),
                   location: zod
                     .object({
                       city: zod.string().nullish(),
@@ -626,7 +651,12 @@ export const getSegmentsInGeoBboxResponse = zod.object({
                     zod
                       .object({
                         assetId: zod.string(),
-                        gpsLonLat: zod.array(zod.number()).nullish(),
+                        geotag: zod
+                          .object({
+                            geotagSourceId: zod.string().nullish(),
+                            lonLat: zod.array(zod.number()).nullish(),
+                          })
+                          .nullish(),
                         location: zod
                           .object({
                             city: zod.string().nullish(),
@@ -729,7 +759,12 @@ export const getTimelineSectionsResponse = zod.object({
                   zod
                     .object({
                       assetId: zod.string(),
-                      gpsLonLat: zod.array(zod.number()).nullish(),
+                      geotag: zod
+                        .object({
+                          geotagSourceId: zod.string().nullish(),
+                          lonLat: zod.array(zod.number()).nullish(),
+                        })
+                        .nullish(),
                       location: zod
                         .object({
                           city: zod.string().nullish(),
@@ -794,7 +829,12 @@ export const getTimelineSectionsResponse = zod.object({
                         zod
                           .object({
                             assetId: zod.string(),
-                            gpsLonLat: zod.array(zod.number()).nullish(),
+                            geotag: zod
+                              .object({
+                                geotagSourceId: zod.string().nullish(),
+                                lonLat: zod.array(zod.number()).nullish(),
+                              })
+                              .nullish(),
                             location: zod
                               .object({
                                 city: zod.string().nullish(),
@@ -916,7 +956,12 @@ export const getTimelineSegmentsResponse = zod.object({
               zod
                 .object({
                   assetId: zod.string(),
-                  gpsLonLat: zod.array(zod.number()).nullish(),
+                  geotag: zod
+                    .object({
+                      geotagSourceId: zod.string().nullish(),
+                      lonLat: zod.array(zod.number()).nullish(),
+                    })
+                    .nullish(),
                   location: zod
                     .object({
                       city: zod.string().nullish(),
@@ -981,7 +1026,12 @@ export const getTimelineSegmentsResponse = zod.object({
                     zod
                       .object({
                         assetId: zod.string(),
-                        gpsLonLat: zod.array(zod.number()).nullish(),
+                        geotag: zod
+                          .object({
+                            geotagSourceId: zod.string().nullish(),
+                            lonLat: zod.array(zod.number()).nullish(),
+                          })
+                          .nullish(),
                         location: zod
                           .object({
                             city: zod.string().nullish(),

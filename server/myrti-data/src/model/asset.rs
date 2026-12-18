@@ -38,7 +38,14 @@ pub struct Asset {
     pub base: AssetBase,
     pub rep_file: AssetFile,
     pub sp: AssetSpe,
+    pub geotag: Option<AssetGeotag>,
     pub geocode: Option<AssetLocation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct AssetGeotag {
+    pub gps_coords: Option<GpsCoordsFixed>,
+    pub gps_source: GpsSource,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

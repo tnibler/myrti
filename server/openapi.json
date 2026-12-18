@@ -1240,12 +1240,12 @@
           "assetId": {
             "$ref": "#/components/schemas/AssetId"
           },
-          "gpsLonLat": {
-            "type": "array",
-            "items": {
-              "type": "number",
-              "format": "double"
-            },
+          "geotag": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssetGeotag"
+              }
+            ],
             "nullable": true
           },
           "location": {
@@ -1322,6 +1322,27 @@
           "width": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "AssetGeotag": {
+        "type": "object",
+        "properties": {
+          "geotagSourceId": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssetId"
+              }
+            ],
+            "nullable": true
+          },
+          "lonLat": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "nullable": true
           }
         }
       },

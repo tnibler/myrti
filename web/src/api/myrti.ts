@@ -79,12 +79,17 @@ export interface AppendAssetsResponse {
 /**
  * @nullable
  */
+export type AssetGeotagProperty = AssetGeotag | null;
+
+/**
+ * @nullable
+ */
 export type AssetLocationProperty = AssetLocation | null;
 
 export interface Asset {
   assetId: AssetId;
   /** @nullable */
-  gpsLonLat?: number[] | null;
+  geotag?: AssetGeotagProperty;
   /** @nullable */
   location?: AssetLocationProperty;
   repFile: AssetFile;
@@ -107,6 +112,18 @@ export interface AssetFile {
   /** @nullable */
   thumbhash?: string | null;
   width: number;
+}
+
+/**
+ * @nullable
+ */
+export type AssetGeotagGeotagSourceId = AssetId | null;
+
+export interface AssetGeotag {
+  /** @nullable */
+  geotagSourceId?: AssetGeotagGeotagSourceId;
+  /** @nullable */
+  lonLat?: number[] | null;
 }
 
 export type AssetId = string;

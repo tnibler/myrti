@@ -255,6 +255,11 @@ async fn index_file(
                 }),
                 _ => None,
             });
+    let gps_source = if let Some(GpsCoordsFixed { lat: 0, lon: 0 }) = coordinates {
+        GpsSource::ExifLooksInvalid
+    } else {
+        GpsSource::Exif
+    };
     let create_asset_base = CreateAssetBase {
         root_dir_id: asset_root.id,
         file_type: file_type.clone(),
@@ -267,7 +272,7 @@ async fn index_file(
         exiftool_output: exiftool_json,
         hash: Some(hash),
         gps_coordinates: coordinates,
-        gps_source: GpsSource::Exif,
+        gps_source,
     };
     let create_asset = CreateAsset {
         base: create_asset_base,

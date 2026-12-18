@@ -4,26 +4,28 @@ use camino::Utf8Path as Path;
 use chrono::Utc;
 use diesel::connection::SimpleConnection;
 use diesel::dsl::{json, update};
-use diesel::sql_types::{Integer, Json, Text};
+use diesel::sql_types::{BigInt, Integer, Json, Nullable, Text};
 use diesel::{insert_into, prelude::*};
 use eyre::{Context, Result, eyre};
 use itertools::Itertools;
 use tracing::instrument;
 
-use super::schema::{self, AssetGeocode, RevGeocodeResult};
+use super::schema::{
+    self, Asset as AssetTbl, AssetGeocode, AssetGeotag as AssetGeotagTbl, RevGeocodeResult,
+};
 use super::{
     db_entity::{DbAsset, DbAssetPathOnDisk, DbAssetThumbnail, DbInsertAsset, to_db_timezone_info},
     util::datetime_to_db_repr,
 };
 use crate::db::DbConn;
 use crate::model::{
-    self, Asset, AssetFile, AssetId, AssetLocation, AssetPathOnDisk, AssetRootDirId, AssetSpe,
-    AssetThumbnail, AssetThumbnailId, AssetType, CreateAsset, CreateAssetSpe, DuplicateFileId,
-    FileId, Image, IsOriginalStreamable, MirrorCorrection, OriginalStreaming, RotationCorrection,
-    ThumbnailType, TimestampInfo, Video,
+    self, Asset, AssetFile, AssetGeotag, AssetId, AssetLocation, AssetPathOnDisk, AssetRootDirId,
+    AssetSpe, AssetThumbnail, AssetThumbnailId, AssetType, CreateAsset, CreateAssetSpe,
+    DuplicateFileId, FileId, GpsCoordsFixed, GpsSource, Image, IsOriginalStreamable,
+    MirrorCorrection, OriginalStreaming, RotationCorrection, ThumbnailType, TimestampInfo, Video,
 };
 use crate::repository::db_entity::{
-    DbAssetFile, DbImageFile, DbInsertAssetFile, DbInsertVideoFile, DbVideoFile,
+    DbAssetFile, DbAssetGeotag, DbImageFile, DbInsertAssetFile, DbInsertVideoFile, DbVideoFile,
 };
 use crate::repository::timeline::GeoBbox;
 
@@ -67,33 +69,91 @@ pub(super) type GeocodeFields = (
     Option<String>,
 );
 
+pub(super) type GeotagFields = (Option<GpsSource>, Option<i64>, Option<i64>);
+
+#[diesel::dsl::auto_type]
+pub(super) fn select_geotag_fields() -> _ {
+    (
+        AssetGeotagTbl::gps_source.nullable(),
+        AssetGeotagTbl::gps_latitude.nullable(),
+        AssetGeotagTbl::gps_longitude.nullable(),
+    )
+}
+
+pub(super) fn assemble_geotag(
+    (gps_source, gps_lat, gps_lon): GeotagFields,
+) -> Result<Option<AssetGeotag>> {
+    match (gps_source, gps_lat, gps_lon) {
+        (Some(gps_source), Some(lat), Some(lon)) => Ok(Some(model::AssetGeotag {
+            gps_source,
+            gps_coords: Some(GpsCoordsFixed { lat, lon }),
+        })),
+        (Some(gps_source @ GpsSource::User), None, None) => Ok(Some(model::AssetGeotag {
+            gps_source,
+            gps_coords: None,
+        })),
+        (None, None, None) => Ok(None),
+        (gps_source, lat, lon) => {
+            tracing::error!(
+                ?gps_source,
+                ?lat,
+                ?lon,
+                "invalid combinations of AssetGeotag columns"
+            );
+            Err(eyre!(
+                "invalid combination of AssetGeotag columns: {gps_source:?}, {lat:?}, {lon:?}"
+            ))
+        }
+    }
+}
+
 #[diesel::dsl::auto_type]
 pub(super) fn join_geocode_results() -> _ {
-    AssetGeocode::table.inner_join(
-        RevGeocodeResult::table.on(AssetGeocode::geocode_result_id
-            .eq(RevGeocodeResult::result_id)
-            .and(RevGeocodeResult::is_error.eq(0i32))),
-    )
+    AssetGeocode::table
+        .on(coalesce(AssetTbl::geotag_source_id, AssetTbl::asset_id).eq(AssetGeocode::asset_id))
+        .inner_join(
+            RevGeocodeResult::table.on(AssetGeocode::geocode_result_id
+                .eq(RevGeocodeResult::result_id)
+                .and(RevGeocodeResult::is_error.eq(0i32))),
+        )
+}
+
+#[declare_sql_function]
+extern "SQL" {
+    fn coalesce(a: Nullable<BigInt>, b: BigInt) -> BigInt;
+}
+
+#[diesel::dsl::auto_type]
+pub(super) fn join_asset_geotag() -> _ {
+    AssetGeotagTbl::table
+        .on(AssetGeotagTbl::asset_id.eq(coalesce(AssetTbl::geotag_source_id, AssetTbl::asset_id)))
 }
 
 pub fn get_asset(conn: &mut DbConn, id: AssetId) -> Result<Asset> {
     use schema::{Asset, AssetFile};
     conn.transaction(|conn| {
-        let (db_asset, db_file, geocode_fields): (DbAsset, DbAssetFile, GeocodeFields) =
-            Asset::table
-                .find(id.0)
-                .inner_join(AssetFile::table.on(AssetFile::file_id.eq(Asset::rep_file_id)))
-                .left_join(join_geocode_results())
-                .select((
-                    DbAsset::as_select(),
-                    DbAssetFile::as_select(),
-                    select_geocode_fields(),
-                ))
-                .first(conn)?;
+        let (db_asset, db_file, geotag_cols, geocode_fields): (
+            DbAsset,
+            DbAssetFile,
+            GeotagFields,
+            GeocodeFields,
+        ) = Asset::table
+            .find(id.0)
+            .inner_join(AssetFile::table.on(AssetFile::file_id.eq(Asset::rep_file_id)))
+            .left_join(join_asset_geotag())
+            .left_join(join_geocode_results())
+            .select((
+                DbAsset::as_select(),
+                DbAssetFile::as_select(),
+                select_geotag_fields(),
+                select_geocode_fields(),
+            ))
+            .first(conn)?;
         let image_asset: Option<DbImageFile> = DbImageFile::belonging_to(&db_file)
             .select(DbImageFile::as_select())
             .get_result(conn)
             .optional()?;
+        let geotag = assemble_geotag(geotag_cols)?;
         if let Some(image_asset) = image_asset {
             return Ok(model::Asset {
                 base: db_asset.try_into()?,
@@ -102,6 +162,7 @@ pub fn get_asset(conn: &mut DbConn, id: AssetId) -> Result<Asset> {
                     image_format_name: image_asset.image_format_name,
                 }),
                 rep_file: db_file.try_into()?,
+                geotag,
                 geocode: assemble_geocode(geocode_fields),
             });
         }
@@ -114,13 +175,13 @@ pub fn get_asset(conn: &mut DbConn, id: AssetId) -> Result<Asset> {
                 base: db_asset.try_into()?,
                 rep_file: db_file.try_into()?,
                 sp: AssetSpe::Video(video_asset.try_into()?),
+                geotag,
                 geocode: assemble_geocode(geocode_fields),
             });
         }
         panic!("asset is neither image nor video, db constraints disallow this")
     })
 }
-
 pub fn get_asset_file(conn: &mut DbConn, id: FileId) -> Result<model::AssetFile> {
     schema::AssetFile::table
         .find(id.0)
@@ -239,25 +300,29 @@ pub fn get_assets(conn: &mut DbConn) -> Result<Vec<Asset>> {
         .inner_join(AssetFile::table.on(Asset::rep_file_id.eq(AssetFile::file_id)))
         .inner_join(ImageFile::table.on(Asset::rep_file_id.eq(ImageFile::file_id)))
         .left_join(join_geocode_results())
+        .left_join(join_asset_geotag())
         .select((
             DbAsset::as_select(),
             DbAssetFile::as_select(),
             DbImageFile::as_select(),
+            select_geotag_fields(),
             select_geocode_fields(),
         ))
         .load(conn)?
         .into_iter()
         .map(
-            |(base, file, image, geocode_fields): (
+            |(base, file, image, geotag_fields, geocode_fields): (
                 DbAsset,
                 DbAssetFile,
                 DbImageFile,
+                GeotagFields,
                 GeocodeFields,
             )| {
                 Ok(model::Asset {
                     base: base.try_into()?,
                     rep_file: file.try_into()?,
                     sp: AssetSpe::Image(image.try_into()?),
+                    geotag: assemble_geotag(geotag_fields)?,
                     geocode: assemble_geocode(geocode_fields),
                 })
             },
@@ -266,25 +331,29 @@ pub fn get_assets(conn: &mut DbConn) -> Result<Vec<Asset>> {
         .inner_join(AssetFile::table.on(Asset::rep_file_id.eq(AssetFile::file_id)))
         .inner_join(VideoFile::table.on(Asset::rep_file_id.eq(VideoFile::file_id)))
         .left_join(join_geocode_results())
+        .left_join(join_asset_geotag())
         .select((
             DbAsset::as_select(),
             DbAssetFile::as_select(),
             DbVideoFile::as_select(),
+            select_geotag_fields(),
             select_geocode_fields(),
         ))
         .load(conn)?
         .into_iter()
         .map(
-            |(base, file, video, geocode_fields): (
+            |(base, file, video, geotag_fields, geocode_fields): (
                 DbAsset,
                 DbAssetFile,
                 DbVideoFile,
+                GeotagFields,
                 GeocodeFields,
             )| {
                 Ok(model::Asset {
                     base: base.try_into()?,
                     rep_file: file.try_into()?,
                     sp: AssetSpe::Video(video.try_into()?),
+                    geotag: assemble_geotag(geotag_fields)?,
                     geocode: assemble_geocode(geocode_fields),
                 })
             },
@@ -444,15 +513,25 @@ pub fn create_asset(conn: &mut DbConn, create_asset: CreateAsset) -> Result<Asse
             taken_date: datetime_to_db_repr(&create_asset.base.taken_date),
             timezone_offset,
             timezone_info: to_db_timezone_info(&create_asset.base.timestamp_info),
-            gps_latitude: create_asset.base.gps_coordinates.map(|c| c.lat),
-            gps_longitude: create_asset.base.gps_coordinates.map(|c| c.lon),
-            gps_source: create_asset.base.gps_source,
+            geotag_source_id: None,
         };
         let asset_id: i64 = insert_into(schema::Asset::table)
             .values(&insertable)
             .returning(schema::Asset::asset_id)
             .get_result(conn)
             .wrap_err("error inserting Asset")?;
+
+        if let Some(GpsCoordsFixed { lat, lon }) = create_asset.base.gps_coordinates {
+            insert_into(schema::AssetGeotag::table)
+                .values(DbAssetGeotag {
+                    asset_id,
+                    gps_latitude: Some(lat),
+                    gps_longitude: Some(lon),
+                    gps_source: create_asset.base.gps_source,
+                })
+                .execute(conn)
+                .wrap_err("error inserting AssetGeotag")?;
+        }
 
         diesel::update(schema::AssetFile::table.find(file_id))
             .set(schema::AssetFile::asset_id.eq(asset_id))
@@ -877,7 +956,6 @@ pub fn set_asset_max_iframe_interval(
     asset_id: AssetId,
     interval: Option<f64>,
 ) -> Result<()> {
-    
     todo!()
     // diesel::update(Asset::table.filter(Asset::asset_id.eq(asset_id.0))).set(Asset::h)
 }
@@ -994,14 +1072,17 @@ pub fn get_all_assets_geojson(conn: &mut DbConn) -> Result<String> {
             'type', 'Feature',
             'geometry', json_object(
                 'type', 'Point',
-                'coordinates', json_array(Asset.gps_longitude * 1e-9, Asset.gps_latitude * 1e-9)
+                'coordinates', json_array(AssetGeotag.gps_longitude * 1e-9, AssetGeotag.gps_latitude * 1e-9)
             ),
             'properties', json_object(
                 'id', Asset.asset_id,
                 'taken_date', Asset.taken_date
             )
-        ) AS feature FROM Asset 
-        WHERE Asset.gps_latitude IS NOT NULL AND Asset.gps_longitude IS NOT NULL
+        ) AS feature FROM Asset
+        INNER JOIN AssetGeotag
+        ON COALESCE(Asset.geotag_source_id, Asset.asset_id) = AssetGeotag.asset_id
+        WHERE AssetGeotag.gps_latitude IS NOT NULL AND AssetGeotag.gps_longitude IS NOT NULL
+        AND AssetGeotag.gps_source != 2
     ) 
     SELECT json_object('type', 'FeatureCollection', 'features', json_group_array(json(feature))) AS point_features FROM point_features;
         "#,
@@ -1076,19 +1157,21 @@ pub fn get_video_mp4_rotation_metadata(conn: &mut DbConn, file_id: FileId) -> Re
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn get_assets_bounding_box(conn: &mut DbConn) -> Result<Option<GeoBbox>> {
     use diesel::dsl::{max, min};
-    use schema::Asset;
+    use schema::{Asset, AssetGeotag};
     let row: (Option<i64>, Option<i64>, Option<i64>, Option<i64>) = Asset::table
+        .inner_join(join_asset_geotag())
+        .filter(Asset::is_hidden.eq(0))
         .filter(
-            Asset::gps_latitude
+            AssetGeotag::gps_latitude
                 .is_not_null()
-                .and(Asset::gps_longitude.is_not_null())
-                .and(Asset::gps_latitude.ne(0).or(Asset::gps_longitude.ne(0))),
+                .and(AssetGeotag::gps_longitude.is_not_null())
+                .and(AssetGeotag::gps_source.ne(GpsSource::ExifLooksInvalid)),
         )
         .select((
-            min(Asset::gps_latitude),
-            max(Asset::gps_latitude),
-            min(Asset::gps_longitude),
-            max(Asset::gps_longitude),
+            min(AssetGeotag::gps_latitude),
+            max(AssetGeotag::gps_latitude),
+            min(AssetGeotag::gps_longitude),
+            max(AssetGeotag::gps_longitude),
         ))
         .get_result(conn)
         .wrap_err("error querying Asset geotag bounds")?;
@@ -1122,8 +1205,10 @@ pub fn get_asset_webmercator_tiles(conn: &mut DbConn, zoom: u8) -> Result<Vec<(u
         r#"
            WITH Coords(lon, lat) AS (
                SELECT gps_lon_float, gps_lat_float
-               FROM Asset
+               FROM Asset INNER JOIN AssetGeotag
+               ON COALESCE(Asset.geotag_source_id, Asset.asset_id) = AssetGeotag.asset_id
                WHERE gps_lon_float IS NOT NULL AND gps_lat_float IS NOT NULL
+               AND AssetGeotag.gps_source != 2
                AND abs(gps_lat_float) < 85.051129
            ),
            InPoint(x, y, zoom) AS (

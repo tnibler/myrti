@@ -230,7 +230,6 @@ async fn timeline_group_basic() {
 
     test.set_exclude(&["*"]);
 
-    test.send_scheduler(SchedulerMessage::Startup).await;
     test.send_scheduler(SchedulerMessage::PauseAllProcessing)
         .await;
     test.wait_for_message(MessageFromScheduler::IndexingFinished(AssetRootDirId(1)))
@@ -584,7 +583,6 @@ async fn timeline_group_and_series() {
 
     test.set_exclude(&["*"]);
 
-    test.send_scheduler(SchedulerMessage::Startup).await;
     test.send_scheduler(SchedulerMessage::PauseAllProcessing)
         .await;
     test.wait_for_message(MessageFromScheduler::IndexingFinished(AssetRootDirId(1)))
@@ -669,7 +667,6 @@ async fn timelapse_raw_jpeg() {
 
     test.set_exclude(&["*"]);
 
-    test.send_scheduler(SchedulerMessage::Startup).await;
     test.send_scheduler(SchedulerMessage::PauseAllProcessing)
         .await;
     test.wait_for_message(MessageFromScheduler::IndexingFinished(AssetRootDirId(1)))
@@ -998,7 +995,6 @@ async fn moving_asset_files_works() {
 
     test.set_exclude(&["*"]);
 
-    test.send_scheduler(SchedulerMessage::Startup).await;
     test.send_scheduler(SchedulerMessage::PauseAllProcessing)
         .await;
     test.wait_for_message(MessageFromScheduler::IndexingFinished(AssetRootDirId(1)))

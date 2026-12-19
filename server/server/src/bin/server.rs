@@ -10,7 +10,7 @@ use myrti::{
     server::{Server, SetupConfig, make_app},
     spa_serve_dir::SpaServeDirService,
 };
-use tokio::{signal, sync::broadcast::error::RecvError};
+use tokio::{signal, sync::broadcast::error::RecvError, task::JoinHandle};
 use tower::ServiceBuilder;
 use tower_http::{
     ServiceBuilderExt,
@@ -159,6 +159,7 @@ async fn main() -> Result<()> {
         app,
         scheduler,
         mut scheduler_recv,
+        scheduler_join,
         task_tracker,
         ..
     } = make_app(SetupConfig {
@@ -183,11 +184,6 @@ async fn main() -> Result<()> {
             .await
             .expect("scheduler must be alive")
     }
-    scheduler
-        .send
-        .send(SchedulerMessage::Startup)
-        .await
-        .expect("scheduler must be alive");
 
     let app = app.layer(
         ServiceBuilder::new()
@@ -222,7 +218,7 @@ async fn main() -> Result<()> {
         .await
         .wrap_err("Error binding socket")?;
     axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(shutdown_signal(scheduler_join))
         .await
         .unwrap();
     info!("Shutting down");
@@ -252,15 +248,19 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-async fn shutdown_signal() {
-    match signal::ctrl_c().await {
-        Ok(()) => {
-            tracing::debug!("Received ctrl-c shutdown signal");
+async fn shutdown_signal(scheduler_join: JoinHandle<()>) {
+    tokio::select! {
+        _ = scheduler_join => {
+            tracing::info!("Scheduler exited, shutting down");
         }
-        Err(err) => {
-            eprintln!("Unable to listen for shutdown signal: {}", err);
-            std::process::exit(1);
-            // we also shut down in case of error
+        res = signal::ctrl_c() => match res {
+            Ok(()) => {
+                tracing::debug!("Received ctrl-c shutdown signal");
+            }
+            Err(err) => {
+                eprintln!("Unable to listen for shutdown signal: {}", err);
+                std::process::exit(1);
+            }
         }
     }
 }

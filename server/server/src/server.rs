@@ -17,7 +17,7 @@ use myrti_data::{
     model::{self, AssetRootDir},
     repository,
 };
-use tokio::sync::broadcast;
+use tokio::{sync::broadcast, task::JoinHandle};
 use tokio_util::task::TaskTracker;
 use tower_http::cors::CorsLayer;
 
@@ -30,6 +30,7 @@ pub struct Server {
     pub app: Router<()>,
     pub scheduler: SchedulerHandle,
     pub scheduler_recv: broadcast::Receiver<MessageFromScheduler>,
+    pub scheduler_join: JoinHandle<()>,
     pub db_pool: DbPool,
     pub task_tracker: TaskTracker,
 }
@@ -69,7 +70,7 @@ pub async fn make_app(
     store_asset_roots_from_config(config_dir, &config.lock().unwrap(), &media_db).await?;
     let map_tiles = MapTiles::new(map_tile_db.clone()).await?;
 
-    let (scheduler, scheduler_recv) = SchedulerHandle::new(
+    let (scheduler, scheduler_recv, scheduler_join) = SchedulerHandle::new(
         media_db.clone(),
         storage.clone(),
         map_tiles.clone(),
@@ -109,6 +110,7 @@ pub async fn make_app(
         app,
         scheduler,
         scheduler_recv,
+        scheduler_join,
         db_pool: media_db,
         task_tracker,
     })

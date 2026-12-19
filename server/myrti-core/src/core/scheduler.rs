@@ -5,10 +5,11 @@ use camino::Utf8Path as Path;
 use eyre::{Context, Result, eyre};
 use strum::EnumCount;
 use tokio::sync::{broadcast, mpsc};
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::instrument;
 
-use myrti_data::db::{DbPool, PooledDbConn};
+use myrti_data::db::{DbPool, InteractExt, PooledDbConn};
 use myrti_data::model::{AssetId, AssetRootDirId, AssetSpe, FileId};
 use myrti_data::{interact, repository};
 
@@ -30,7 +31,6 @@ use super::storage::Storage;
 
 #[derive(Debug)]
 pub enum SchedulerMessage {
-    Startup,
     Timer,
     UserRequest(UserRequest),
     PauseAllProcessing,
@@ -94,7 +94,7 @@ impl SchedulerHandle {
         storage: Storage,
         map_tiles: MapTiles,
         config: Arc<Mutex<Config>>,
-    ) -> (Self, broadcast::Receiver<MessageFromScheduler>) {
+    ) -> (Self, broadcast::Receiver<MessageFromScheduler>, JoinHandle<()>) {
         let (from_us_send, from_us_recv) = broadcast::channel(100);
         let (from_indexing_send, from_indexing_recv) = mpsc::unbounded_channel();
         let indexing_actor =
@@ -145,8 +145,8 @@ impl SchedulerHandle {
             dropped_video_jobs: false,
             recheck_map_tiles: false,
         };
-        tokio::spawn(run_scheduler(sched, recv, from_indexing_recv));
-        (Self { send }, from_us_recv)
+        let join_handle = tokio::spawn(run_scheduler(sched, recv, from_indexing_recv));
+        (Self { send }, from_us_recv, join_handle)
     }
 }
 
@@ -160,6 +160,8 @@ async fn run_scheduler(
     let (check_disk_tx, mut check_disk_rx) = mpsc::channel::<()>(5);
     let cancel_ticks = CancellationToken::default();
     let cancel_copy = cancel_ticks.clone();
+
+    sched.on_startup().await.expect("error in on_startup");
 
     let tick_task = tokio::task::spawn(async move {
         let mut reindex_interval = { tokio::time::interval(Duration::from_mins(60)) };
@@ -614,56 +616,46 @@ impl Scheduler {
                     );
                 }
             }
-            SchedulerMessage::Startup => {
-                self.on_startup().await;
-            }
         }
     }
 
     #[instrument(skip_all)]
-    async fn on_startup(&mut self) {
-        let mut conn = self
-            .db_pool
-            .get()
-            .await
-            .expect("TODO how do we handle errors in scheduler");
+    async fn on_startup(&mut self) -> Result<()> {
+        let mut conn = self.db_pool.get().await?;
 
-        if let Err(err) = interact!(conn, move |conn| {
-            repository::startup_delete_stale_rows(conn)
-        })
-        .await
-        .flatten()
-        {
-            tracing::error!("Error deleting stale db rows:\n{:?}", (err));
-        }
+        conn.interact_sync(repository::startup_delete_stale_rows)
+            .await?
+            .wrap_err("Error deleting stale db rows")?;
 
-        if let Err(err) = interact!(conn, move |conn| {
-            repository::timeline::rebuild_timeline_full(conn)
-        })
-        .await
-        .flatten()
-        {
-            tracing::error!("Error rebuilding timeline:\n{:?}", (err));
-        }
+        conn.interact_sync(repository::timeline::rebuild_timeline_full)
+            .await?
+            .wrap_err("Error rebuilding timeline")?;
 
         let album_thumbnails_required = rules::album_thumbnails_to_create(&mut conn)
             .await
             .expect("TODO");
 
-        if let Err(err) = self.enqueue_required_image_jobs(&mut conn).await {
-            tracing::error!(?err, "Error enqueuing image processing jobs");
-        }
-        if let Err(err) = self.enqueue_required_video_jobs(&mut conn).await {
-            tracing::error!(?err, "Error enqueuing video processing jobs");
-        }
+        self.enqueue_required_image_jobs(&mut conn).await?;
+        self.enqueue_required_video_jobs(&mut conn).await?;
         // for album_thumb in album_thumbnails_required {
         //     let _ = self.thumbnail_actor.msg_create_album_thumbnail(album_thumb);
         // }
         if self.config.lock().unwrap().auto_download_maps {
             self.map_tile_downloader.start_download_tiles_task();
         }
+        conn.interact_sync(|conn| {
+            repository::asset::merge_image_assets(conn).wrap_err("error trying to merge assets")?;
+            repository::asset::detect_image_sequences(conn)
+                .wrap_err("error trying to detect image sequences")?;
+            // repository::timeline::update_timeline_dirty(conn)
+            //     .wrap_err("error updating timeline")?;
+            repository::timeline::rebuild_timeline_full(conn)
+                .wrap_err("error rebuilding timeline")?;
+            Ok::<_, eyre::Report>(())
+        })
+        .await??;
 
-        drop(conn);
+        Ok(())
     }
 
     async fn enqueue_required_image_jobs(&mut self, conn: &mut PooledDbConn) -> Result<()> {

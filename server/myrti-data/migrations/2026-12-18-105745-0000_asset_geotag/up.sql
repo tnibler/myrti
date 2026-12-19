@@ -54,8 +54,16 @@ ALTER TABLE Asset DROP COLUMN gps_longitude;
 ALTER TABLE Asset DROP COLUMN gps_source;
 
 ALTER TABLE Asset ADD COLUMN geotag_source_id INTEGER REFERENCES AssetGeotag(asset_id);
+-- NULL: no link, geotag comes from this asset
+-- 0: automatic link
+-- 1: user link or link deleted by user
+ALTER TABLE Asset ADD COLUMN geotag_link_type INTEGER;
 
-ALTER TABLE Asset ADD CONSTRAINT valid_geotag_source CHECK (geotag_source_id IS NOT asset_id);
+ALTER TABLE Asset ADD CONSTRAINT valid_geotag_source CHECK (
+  geotag_source_id IS NOT asset_id
+  AND (geotag_link_type IN (NULL, 0, 1))
+  AND (geotag_link_type != 0 OR geotag_source_id IS NOT NULL)
+);
 
 DELETE FROM GeoIndex;
 

@@ -82,6 +82,7 @@ pub struct DbAsset {
     pub timezone_offset: Option<String>,
     pub timezone_info: i32,
     pub geotag_source_id: Option<i64>,
+    pub geotag_link_type: Option<GeotagLinkType>,
 }
 
 #[derive(
@@ -110,6 +111,13 @@ pub enum GpsSource {
     Exif = 0,
     User = 1,
     ExifLooksInvalid = 2,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Enum)]
+#[diesel(sql_type = diesel::sql_types::Integer)]
+pub enum GeotagLinkType {
+    Auto = 0,
+    User = 1,
 }
 
 #[derive(
@@ -205,6 +213,7 @@ impl TryFrom<DbAsset> for AssetBase {
             taken_date: datetime_from_db_repr(value.taken_date)?,
             timestamp_info,
             geotag_source_id: value.geotag_source_id.map(AssetId),
+            geotag_link_type: value.geotag_link_type,
             in_series,
         })
     }

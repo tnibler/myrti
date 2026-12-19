@@ -33,6 +33,7 @@ diesel::table! {
         series_id -> Nullable<BigInt>,
         is_series_selection -> Nullable<Integer>,
         geotag_source_id -> Nullable<BigInt>,
+        geotag_link_type -> Nullable<Integer>,
     }
 }
 

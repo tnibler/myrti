@@ -372,10 +372,11 @@ async fn index_asset_root(
                     // );
                     tracing::trace!(?completed_dir, "Completed indexing directory");
                     if new_count > 0 {
-                        #[allow(clippy::redundant_closure_call)]
                         if let Err(err) = (async || {
                             let conn = pool.get().await?;
-                            interact!(conn, move |conn| {
+                            interact!(conn, |conn| {
+                                repository::asset::steal_missing_geotags(conn)
+                                    .wrap_err("error adopting missing geotags")?;
                                 repository::asset::merge_image_assets(conn)
                                     .wrap_err("error trying to merge assets")?;
                                 repository::asset::detect_image_sequences(conn)

@@ -644,6 +644,8 @@ impl Scheduler {
             self.map_tile_downloader.start_download_tiles_task();
         }
         conn.interact_sync(|conn| {
+            repository::asset::steal_missing_geotags(conn)
+                .wrap_err("error adopting missing geotags")?;
             repository::asset::merge_image_assets(conn).wrap_err("error trying to merge assets")?;
             repository::asset::detect_image_sequences(conn)
                 .wrap_err("error trying to detect image sequences")?;

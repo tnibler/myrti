@@ -5,7 +5,10 @@ use chrono::{DateTime, FixedOffset, Utc};
 use eyre::eyre;
 use serde::Serialize;
 
-use crate::model::{AssetSeriesId, FileId, MirrorCorrection, RotationCorrection};
+use crate::{
+    model::{AssetSeriesId, FileId, MirrorCorrection, RotationCorrection},
+    repository::db_entity::GeotagLinkType,
+};
 
 use super::{AssetId, AssetRootDirId, AssetType};
 
@@ -36,6 +39,7 @@ pub struct AssetBase {
     pub taken_date: DateTime<Utc>,
     pub timestamp_info: TimestampInfo,
     pub geotag_source_id: Option<AssetId>,
+    pub geotag_link_type: Option<GeotagLinkType>,
     pub in_series: Option<InSeries>,
 }
 

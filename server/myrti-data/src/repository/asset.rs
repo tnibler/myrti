@@ -1257,3 +1257,29 @@ pub fn get_asset_webmercator_tiles(conn: &mut DbConn, zoom: u8) -> Result<Vec<(u
         .try_collect()
         .wrap_err("invalid tile coordinate result")
 }
+
+#[tracing::instrument(skip_all, level = "debug")]
+pub fn steal_missing_geotags(conn: &mut DbConn) -> Result<()> {
+    #[derive(Debug, Copy, Clone, QueryableByName)]
+    #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
+    #[allow(dead_code)]
+    struct Row {
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        pub asset_id: i64,
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        pub geotag_source_id: i64,
+    }
+    conn.immediate_transaction(|conn| {
+    // let changed: Vec<Row> = conn.immediate_transaction(|conn| {
+        conn.batch_execute(include_str!("steal_geotags.sql"))
+        // diesel::sql_query(include_str!("steal_geotags.sql"))
+        //     .get_results(conn)
+        //     .wrap_err("error running steal_missing_geotags query")
+    })?;
+    // tracing::info!(
+    //     ?changed,
+    //     "Adopted {} geotags from matching assets",
+    //     changed.len()
+    // );
+    Ok(())
+}

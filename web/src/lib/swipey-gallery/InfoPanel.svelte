@@ -69,7 +69,8 @@
       <VideoIcon class="self-top mt-1 me-2" />
     {/if}
     <div class="flex flex-col">
-      <p class="text-lg">{asset.repFile.pathInRoot}</p>
+      <p class="text-lg">{asset.repFile.filename}</p>
+      <p class="text-md">{asset.repFile.directory}</p>
       {#await assetMetadata then metadata}
         <p class="text-md">
           {asset.repFile.width}x{asset.repFile.height}, {formatByteSize(metadata.fileSize)}

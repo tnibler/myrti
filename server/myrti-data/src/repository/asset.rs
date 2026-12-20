@@ -14,7 +14,7 @@ use super::schema::{
     self, Asset as AssetTbl, AssetGeocode, AssetGeotag as AssetGeotagTbl, RevGeocodeResult,
 };
 use super::{
-    db_entity::{DbAsset, DbAssetPathOnDisk, DbAssetThumbnail, DbInsertAsset, to_db_timezone_info},
+    db_entity::{DbAsset, DbAssetThumbnail, DbInsertAsset, to_db_timezone_info},
     util::datetime_to_db_repr,
 };
 use crate::db::DbConn;
@@ -251,15 +251,21 @@ pub fn get_files_with_hash(
 pub fn get_asset_path_on_disk(conn: &mut DbConn, id: FileId) -> Result<AssetPathOnDisk> {
     use schema::AssetFile;
     use schema::AssetRootDir;
-    let row: DbAssetPathOnDisk = AssetFile::table
+    let (file_id, root_path, path, filename): (i64, String, String, String) = AssetFile::table
         .inner_join(AssetRootDir::table)
         .filter(AssetFile::file_id.eq(id.0))
-        .select((AssetFile::file_id, AssetFile::file_path, AssetRootDir::path))
+        .select((
+            AssetFile::file_id,
+            AssetRootDir::path,
+            AssetFile::directory,
+            AssetFile::filename,
+        ))
         .first(conn)?;
     Ok(AssetPathOnDisk {
-        file_id: FileId(row.file_id),
-        path_in_asset_root: row.path_in_asset_root.into(),
-        asset_root_path: row.asset_root_path.into(),
+        file_id: FileId(file_id),
+        asset_root_path: root_path.into(),
+        path_in_asset_root: path.into(),
+        filename,
     })
 }
 
@@ -271,12 +277,17 @@ pub fn asset_or_duplicate_with_path_exists(
     use diesel::sql_types::Integer;
     use schema::AssetFile;
     use schema::DuplicateFile;
-    let path = path.to_string();
+    let directory = path.parent().map(|p| p.to_string()).unwrap_or_default();
+    let filename = path
+        .file_name()
+        .ok_or(eyre!("path must have a file component"))?
+        .to_string();
     let r: Vec<_> = AssetFile::table
         .filter(
             AssetFile::root_dir_id
                 .eq(asset_root_dir_id.0)
-                .and(AssetFile::file_path.eq(&path)),
+                .and(AssetFile::directory.eq(&directory))
+                .and(AssetFile::filename.eq(&filename)),
         )
         .select(1.into_sql::<Integer>())
         .limit(1)
@@ -285,7 +296,7 @@ pub fn asset_or_duplicate_with_path_exists(
                 .filter(
                     DuplicateFile::root_dir_id
                         .eq(asset_root_dir_id.0)
-                        .and(DuplicateFile::file_path.eq(&path)),
+                        .and(DuplicateFile::file_path.eq(path.as_str())),
                 )
                 .select(1.into_sql::<Integer>())
                 .limit(1),
@@ -473,6 +484,18 @@ pub fn create_asset(conn: &mut DbConn, create_asset: CreateAsset) -> Result<Asse
         | TimestampInfo::TzGuessedLocal(tz) => Some(Cow::Owned(tz.to_string())),
         TimestampInfo::UtcCertain | TimestampInfo::NoTimestamp => None,
     };
+    let directory = create_asset
+        .base
+        .file_path
+        .parent()
+        .map(|p| p.to_string())
+        .unwrap_or_default();
+    let filename = create_asset
+        .base
+        .file_path
+        .file_name()
+        .ok_or(eyre!("path must have a file component"))?
+        .to_string();
     conn.immediate_transaction(|conn| {
         let now = Utc::now();
         let insertable_file = DbInsertAssetFile {
@@ -484,7 +507,8 @@ pub fn create_asset(conn: &mut DbConn, create_asset: CreateAsset) -> Result<Asse
             },
             root_dir_id: create_asset.base.root_dir_id.0,
             file_type: create_asset.base.file_type.into(),
-            file_path: create_asset.base.file_path.as_str().into(),
+            directory: directory.into(),
+            filename: filename.into(),
             hash: create_asset
                 .base
                 .hash
@@ -1114,10 +1138,19 @@ pub fn update_file_path(
     path_in_root: &Path,
 ) -> Result<()> {
     use schema::AssetFile;
+    let directory = path_in_root
+        .parent()
+        .map(|p| p.to_string())
+        .unwrap_or_default();
+    let filename = path_in_root
+        .file_name()
+        .ok_or(eyre!("path must have a file component"))?
+        .to_string();
     update(AssetFile::table.find(file_id.0))
         .set((
             AssetFile::root_dir_id.eq(asset_root_dir_id.0),
-            AssetFile::file_path.eq(path_in_root.as_str()),
+            AssetFile::directory.eq(directory),
+            AssetFile::filename.eq(filename),
         ))
         .execute(conn)
         .wrap_err("error updating AssetFile path")?;
@@ -1270,7 +1303,7 @@ pub fn steal_missing_geotags(conn: &mut DbConn) -> Result<()> {
         pub geotag_source_id: i64,
     }
     conn.immediate_transaction(|conn| {
-    // let changed: Vec<Row> = conn.immediate_transaction(|conn| {
+        // let changed: Vec<Row> = conn.immediate_transaction(|conn| {
         conn.batch_execute(include_str!("steal_geotags.sql"))
         // diesel::sql_query(include_str!("steal_geotags.sql"))
         //     .get_results(conn)

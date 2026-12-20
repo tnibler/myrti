@@ -18,7 +18,8 @@ pub struct AssetFile {
     pub ty: AssetType,
     pub root_dir_id: AssetRootDirId,
     pub file_type: String,
-    pub file_path: PathBuf,
+    pub directory: PathBuf,
+    pub filename: String,
     pub added_at: DateTime<Utc>,
     pub verified_at: DateTime<Utc>,
     pub deleted_on_disk: bool,
@@ -28,6 +29,12 @@ pub struct AssetFile {
     /// Seahash of the file, if already computed
     pub hash: Option<u64>,
     pub thumbhash: Option<String>,
+}
+
+impl AssetFile {
+    pub fn file_path(&self) -> PathBuf {
+        self.directory.join(&self.filename)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

@@ -218,7 +218,7 @@ impl Test {
         let all_assets = self.db_query(repository::asset::get_assets).await.unwrap();
         all_assets
             .into_iter()
-            .find(|asset| asset.rep_file.file_path == path.as_ref())
+            .find(|asset| asset.rep_file.file_path() == path.as_ref())
             .unwrap_or_else(|| panic!("no AssetFile with this filename found: {}", path.as_ref()))
     }
 }
@@ -309,7 +309,7 @@ async fn timeline_group_basic() {
                 match item {
                     TimelineItem::Asset(asset_with_spe) => {
                         assert_eq!(
-                            asset_with_spe.asset.rep_file.path_in_root, *want_filename,
+                            asset_with_spe.asset.rep_file.file_path(), *want_filename,
                             "{:?}",
                             segments.segments
                         );
@@ -371,7 +371,7 @@ async fn timeline_group_basic() {
                 match item {
                     TimelineItem::Asset(asset_with_spe) => {
                         assert_eq!(
-                            asset_with_spe.asset.rep_file.path_in_root, *want_filename,
+                            asset_with_spe.asset.rep_file.file_path(), *want_filename,
                             "{:?}",
                             segments.segments
                         );
@@ -460,7 +460,7 @@ async fn timeline_group_basic() {
                 match item {
                     TimelineItem::Asset(asset_with_spe) => {
                         assert_eq!(
-                            asset_with_spe.asset.rep_file.path_in_root, *want_filename,
+                            asset_with_spe.asset.rep_file.file_path(), *want_filename,
                             "{:?}",
                             segments.segments
                         );
@@ -517,7 +517,7 @@ async fn timeline_group_basic() {
                 match item {
                     TimelineItem::Asset(asset_with_spe) => {
                         assert_eq!(
-                            asset_with_spe.asset.rep_file.path_in_root, *want_filename,
+                            asset_with_spe.asset.rep_file.file_path(), *want_filename,
                             "{:?}",
                             segments.segments
                         );
@@ -748,7 +748,7 @@ async fn timelapse_raw_jpeg() {
                 ];
                 let actual_names = assets
                     .iter()
-                    .map(|a| a.asset.rep_file.path_in_root.as_str())
+                    .map(|a| a.asset.rep_file.file_path())
                     .collect_vec();
                 assert_eq!(expected_names.as_slice(), &actual_names);
                 assert_eq!(1, selection_indices.len());
@@ -779,7 +779,7 @@ async fn timelapse_raw_jpeg() {
             "{:?}",
             all_assets
                 .iter()
-                .map(|asset| (&asset.rep_file.file_path, &asset.base.in_series))
+                .map(|asset| (asset.rep_file.file_path(), &asset.base.in_series))
                 .collect_vec()
         );
 
@@ -826,7 +826,7 @@ async fn timelapse_raw_jpeg() {
                 ];
                 let actual_names = assets
                     .iter()
-                    .map(|a| a.asset.rep_file.path_in_root.as_str())
+                    .map(|a| a.asset.rep_file.file_path())
                     .collect_vec();
                 assert_eq!(expected_names.as_slice(), &actual_names);
                 assert_eq!(selection_indices.len(), 1);
@@ -956,11 +956,11 @@ async fn timelapse_raw_jpeg() {
         assert_eq!(segments.segments[2].items.len(), 1);
         assert_matches!(
             &segments.segments[0].items[0],
-            TimelineItem::Asset(AssetWithSpe { asset, spe: AssetSpe::Image(_) }) if asset.rep_file.path_in_root == "GP010822.JPG"
+            TimelineItem::Asset(AssetWithSpe { asset, spe: AssetSpe::Image(_) }) if asset.rep_file.file_path() == "GP010822.JPG"
         );
         assert_matches!(
             &segments.segments[1].items[0],
-            TimelineItem::Asset(AssetWithSpe { asset, spe: AssetSpe::Image(_) }) if asset.rep_file.path_in_root == "20220423_085935.heif"
+            TimelineItem::Asset(AssetWithSpe { asset, spe: AssetSpe::Image(_) }) if asset.rep_file.file_path() == "20220423_085935.heif"
         );
         assert_matches!(
             &segments.segments[2].items[0],
@@ -1016,7 +1016,7 @@ async fn moving_asset_files_works() {
         let assets = test.db_query(repository::asset::get_assets).await.unwrap();
         let asset_paths = assets
             .iter()
-            .map(|a| a.rep_file.file_path.clone())
+            .map(|a| a.rep_file.file_path())
             .collect_vec();
         assert_eq!(asset_paths, &["GP010824.JPG"]);
 
@@ -1046,7 +1046,7 @@ async fn moving_asset_files_works() {
         let assets = test.db_query(repository::asset::get_assets).await.unwrap();
         let asset_paths = assets
             .iter()
-            .map(|a| a.rep_file.file_path.clone())
+            .map(|a| a.rep_file.file_path())
             .collect_vec();
         assert_eq!(asset_paths, &["GP010824.jpg"]);
 
@@ -1150,5 +1150,15 @@ impl ResponseTestExt for Response<Body> {
                 .to_vec(),
         )
         .unwrap()
+    }
+}
+
+pub trait AssetFileExt {
+    fn file_path(&self) -> String;
+}
+
+impl AssetFileExt for crate::schema::asset::AssetFile {
+    fn file_path(&self) -> String {
+        self.directory.join(&self.filename).into_string()
     }
 }

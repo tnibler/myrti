@@ -1,4 +1,3 @@
-use camino::Utf8PathBuf as PathBuf;
 use chrono::FixedOffset;
 use diesel::prelude::*;
 use diesel::types::Enum;
@@ -6,7 +5,7 @@ use eyre::{Context, Result, eyre};
 use std::borrow::Cow;
 
 use crate::model::{
-    AssetBase, AssetFile, AssetId, AssetPathOnDisk, AssetRootDirId, AssetSeriesId, FileId, Image,
+    AssetBase, AssetFile, AssetId, AssetRootDirId, AssetSeriesId, FileId, Image,
     InSeries, OriginalStreaming, Size, TimestampInfo, Video,
 };
 use crate::repository::schema;
@@ -25,7 +24,8 @@ pub struct DbAssetFile {
     pub asset_type: AssetType,
     pub root_dir_id: i64,
     pub file_type: String,
-    pub file_path: String,
+    pub directory: String,
+    pub filename: String,
     pub hash: Vec<u8>,
     pub added_at: i64,
     pub verified_at: i64,
@@ -171,7 +171,8 @@ impl TryFrom<DbAssetFile> for AssetFile {
             ty: value.asset_type,
             root_dir_id: AssetRootDirId(value.root_dir_id),
             file_type: value.file_type,
-            file_path: value.file_path.into(),
+            directory: value.directory.into(),
+            filename: value.filename.into(),
             added_at: datetime_from_db_repr(value.added_at)?,
             verified_at: datetime_from_db_repr(value.verified_at)?,
             deleted_on_disk: value.deleted_on_disk != 0,
@@ -279,7 +280,8 @@ pub struct DbInsertAssetFile<'a> {
     pub asset_type: AssetType,
     pub root_dir_id: i64,
     pub file_type: Cow<'a, str>,
-    pub file_path: Cow<'a, str>,
+    pub directory: Cow<'a, str>,
+    pub filename: Cow<'a, str>,
     pub hash: Option<Cow<'a, [u8]>>,
     pub added_at: i64,
     pub verified_at: i64,
@@ -351,28 +353,5 @@ fn from_db_timezone_info(i: i32, tz_offset: Option<&str>) -> Result<TimestampInf
         (2, _) => Ok(TimestampInfo::UtcCertain),
         (6, _) => Ok(TimestampInfo::NoTimestamp),
         _ => Err(eyre!("invalid timezone_info combination in db row ")),
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Queryable)]
-#[diesel(check_for_backend(diesel::sqlite::Sqlite))]
-pub struct DbAssetPathOnDisk {
-    #[diesel(column_name = file_id)]
-    pub file_id: i64,
-    #[diesel(column_name = path_in_asset_root)]
-    pub path_in_asset_root: String,
-    #[diesel(column_name = asset_root_path)]
-    pub asset_root_path: String,
-}
-
-impl TryFrom<DbAssetPathOnDisk> for AssetPathOnDisk {
-    type Error = eyre::Report;
-
-    fn try_from(value: DbAssetPathOnDisk) -> Result<Self, Self::Error> {
-        Ok(AssetPathOnDisk {
-            file_id: FileId(value.file_id),
-            path_in_asset_root: PathBuf::from(value.path_in_asset_root),
-            asset_root_path: PathBuf::from(value.asset_root_path),
-        })
     }
 }

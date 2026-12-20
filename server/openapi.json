@@ -1279,7 +1279,8 @@
         "required": [
           "fileId",
           "assetRootId",
-          "pathInRoot",
+          "directory",
+          "filename",
           "width",
           "height",
           "addedAt",
@@ -1295,8 +1296,14 @@
           "assetRootId": {
             "$ref": "#/components/schemas/AssetRootDirId"
           },
+          "directory": {
+            "$ref": "#/components/schemas/Utf8PathBuf"
+          },
           "fileId": {
             "$ref": "#/components/schemas/FileId"
+          },
+          "filename": {
+            "type": "string"
           },
           "height": {
             "type": "integer",
@@ -1307,9 +1314,6 @@
           },
           "mirrorCorrection": {
             "$ref": "#/components/schemas/MirrorCorrection"
-          },
-          "pathInRoot": {
-            "type": "string"
           },
           "rotationCorrection": {
             "type": "integer",

@@ -103,11 +103,12 @@ export interface AssetDetailsResponse {
 export interface AssetFile {
   addedAt: string;
   assetRootId: AssetRootDirId;
+  directory: Utf8PathBuf;
   fileId: FileId;
+  filename: string;
   height: number;
   mimeType: string;
   mirrorCorrection: MirrorCorrection;
-  pathInRoot: string;
   rotationCorrection: number;
   /** @nullable */
   thumbhash?: string | null;

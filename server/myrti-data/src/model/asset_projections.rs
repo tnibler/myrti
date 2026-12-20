@@ -15,12 +15,14 @@ pub struct AssetThumbnails {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AssetPathOnDisk {
     pub file_id: FileId,
-    pub path_in_asset_root: PathBuf,
     pub asset_root_path: PathBuf,
+    pub path_in_asset_root: PathBuf,
+    pub filename: String,
 }
 
 impl AssetPathOnDisk {
     pub fn path_on_disk(&self) -> PathBuf {
-        self.asset_root_path.join(&self.path_in_asset_root)
+        self.asset_root_path
+            .join(&self.path_in_asset_root.join(&self.filename))
     }
 }

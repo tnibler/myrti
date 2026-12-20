@@ -37,24 +37,11 @@ CREATE TABLE Asset (
   , is_series_selection INTEGER
     CONSTRAINT opt_cols_series CHECK ((series_id IS NULL) IS (is_series_selection IS NULL) AND is_series_selection IN (0, 1, NULL))
 
-  -- latitude and longitude are stored multiplied by 1e9
-  , gps_latitude INTEGER
-  , gps_longitude INTEGER
-  , gps_lat_float REAL GENERATED ALWAYS AS (
-      CASE WHEN gps_latitude IS NOT NULL 
-        THEN CAST(gps_latitude AS REAL) * 1E-9
-        ELSE NULL
-      END
-    ) VIRTUAL
-  , gps_lon_float REAL GENERATED ALWAYS AS (
-      CASE WHEN gps_longitude IS NOT NULL 
-        THEN CAST(gps_longitude AS REAL) * 1E-9
-        ELSE NULL
-      END
-    ) VIRTUAL
-  -- 0: coordinates from EXIF data, or null if there aren't any
-  -- 1: coordinates set by user, can be null if manually cleared
-  , gps_source INTEGER NOT NULL
+  , geotag_source_id INTEGER
+  -- NULL: no link, geotag comes from this asset
+  -- 0: automatic link
+  -- 1: user link or link deleted by user
+  , geotag_link_type INTEGER
 
   -- these are just to make some foreign keys work
   , CONSTRAINT unique_asset_type UNIQUE(asset_id, asset_type)
@@ -66,13 +53,11 @@ CREATE TABLE Asset (
   , UNIQUE(rep_file_id)
   , UNIQUE(rep_file_id, asset_type)
   , FOREIGN KEY (series_id) REFERENCES AssetSeries(series_id)
-  , CONSTRAINT opt_cols_gps CHECK((gps_latitude IS NULL AND gps_longitude IS NULL) OR (gps_latitude IS NOT NULL AND gps_longitude IS NOT NULL))
-  , CONSTRAINT enum_gps_source CHECK (gps_source IN (0, 1))
-  , CONSTRAINT gps_range CHECK (
-      -180_000_000_000 <= gps_longitude
-      AND gps_longitude <= 180_000_000_000
-      AND -90_000_000_000 <= gps_latitude
-      AND gps_latitude <= 90_000_000_000 
+  , FOREIGN KEY (geotag_source_id) REFERENCES AssetGeotag(asset_id)
+  , CONSTRAINT valid_geotag_source CHECK (
+    geotag_source_id IS NOT asset_id
+    AND (geotag_link_type IN (NULL, 0, 1))
+    AND (geotag_link_type != 0 OR geotag_source_id IS NOT NULL)
   )
 );
 
@@ -84,7 +69,8 @@ CREATE TABLE AssetFile (
   , root_dir_id INTEGER NOT NULL
   , asset_id INTEGER NOT NULL
   , merge_reason INTEGER DEFAULT NULL
-  , file_path TEXT NOT NULL
+  , directory TEXT NOT NULL
+  , filename TEXT NOT NULL
   , file_type TEXT NOT NULL -- FileType from exiftool
   , hash BLOB UNIQUE NOT NULL
   -- UTC timestamp in milliseconds since UNIX epoch
@@ -104,24 +90,21 @@ CREATE TABLE AssetFile (
   , mirror_correction INTEGER NOT NULL DEFAULT 0
     CONSTRAINT enum_mirror_correction CHECK(mirror_correction IN (0, 1, 2, 3))
   , thumb_hash TEXT
-
-  -- Metadata
-  -- exiftool -j -g
   , exiftool_output BLOB NOT NULL
-  , file_name TEXT GENERATED ALWAYS AS (json_extract(exiftool_output, '$[0].File.FileName')) VIRTUAL
-  , dir_name TEXT GENERATED ALWAYS AS (json_extract(exiftool_output, '$[0].File.Directory')) VIRTUAL
+
+  , file_path TEXT GENERATED ALWAYS AS (CASE WHEN directory = '' THEN filename ELSE CONCAT(directory, '/', filename) END) VIRTUAL
   , file_ext TEXT GENERATED ALWAYS AS (json_extract(exiftool_output, '$[0].File.FileTypeExtension')) VIRTUAL
   , file_stem TEXT GENERATED ALWAYS AS (
       CASE
-         WHEN file_name LIKE '%.' || file_ext
-         THEN substr(file_name, 1, length(file_name) - length(file_ext) - 1)
-         ELSE file_name
+         WHEN filename LIKE '%.' || file_ext
+         THEN substr(filename, 1, length(filename) - length(file_ext) - 1)
+         ELSE filename
        END
     ) STORED
 
   , FOREIGN KEY (asset_id, asset_type) REFERENCES Asset(asset_id, asset_type) DEFERRABLE INITIALLY DEFERRED
   , FOREIGN KEY (root_dir_id) REFERENCES AssetRootDir(asset_root_dir_id)
-  , UNIQUE(root_dir_id, file_path)
+  , CONSTRAINT unique_path UNIQUE(root_dir_id, directory, filename)
   , CONSTRAINT unique_hash UNIQUE(hash)
   -- FKs in Video/ImageAsset need to reference a candidate key in Asset.
   -- Any set of columns (asset_id, ...) obviously fulfills that, but sqlite doesn't know so it needs an explicit index
@@ -185,6 +168,42 @@ CREATE TABLE ImageFile (
   , image_format_name TEXT NOT NULL
   , UNIQUE(file_id)
   , FOREIGN KEY (file_id, asset_type) REFERENCES AssetFile(file_id, asset_type) DEFERRABLE INITIALLY DEFERRED
+) STRICT;
+
+CREATE TABLE AssetGeotag (
+  asset_id INTEGER PRIMARY KEY NOT NULL
+  -- 0: coordinates from EXIF data
+  -- 1: coordinates set by user, can be null if manually cleared
+  , gps_source INTEGER NOT NULL
+  -- latitude and longitude are stored multiplied by 1e9
+  , gps_latitude INTEGER
+  , gps_longitude INTEGER
+  , gps_lat_float REAL GENERATED ALWAYS AS (
+      CASE WHEN gps_latitude IS NOT NULL 
+        THEN CAST(gps_latitude AS REAL) * 1E-9
+        ELSE NULL
+      END
+    ) VIRTUAL
+  , gps_lon_float REAL GENERATED ALWAYS AS (
+      CASE WHEN gps_longitude IS NOT NULL 
+        THEN CAST(gps_longitude AS REAL) * 1E-9
+        ELSE NULL
+      END
+    ) VIRTUAL
+  , FOREIGN KEY (asset_id) REFERENCES Asset(asset_id)
+  , CONSTRAINT gps_range CHECK (
+      -180_000_000_000 <= gps_longitude
+      AND gps_longitude <= 180_000_000_000
+      AND -90_000_000_000 <= gps_latitude
+      AND gps_latitude <= 90_000_000_000 
+  )
+  , CONSTRAINT opt_cols_gps CHECK (
+      (gps_latitude IS NULL) = (gps_longitude IS NULL)
+  )
+  , CONSTRAINT enum_gps_source CHECK (
+      (gps_source IN (0, 2) AND (gps_latitude IS NOT NULL AND gps_longitude IS NOT NULL))
+      OR gps_source = 1
+  )
 ) STRICT;
 
 CREATE TABLE DuplicateFile (

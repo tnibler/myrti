@@ -20,7 +20,7 @@ CREATE TEMP TABLE IF NOT EXISTS LocalSequences (
 	, existing_series_is_auto INTEGER
 	, existing_series_selection INTEGER
 	, taken_date INTEGER NOT NULL
-	, dirname TEXT NOT NULL
+	, directory TEXT NOT NULL
 	, exif_make TEXT
 	, exif_model TEXT
 	, timelapse_idx INTEGER
@@ -50,7 +50,7 @@ WITH SeqAssets AS (
 	LEFT JOIN AssetSeries ON
 		Asset.series_id = AssetSeries.series_id
 	WINDOW w AS (
-		PARTITION BY af.asset_type, af.file_ext, af.dirname, af.exif_make, af.exif_model
+		PARTITION BY af.asset_type, af.file_ext, af.directory, af.exif_make, af.exif_model
 		ORDER BY Asset.taken_date, af.timelapse_idx
 	)
 	ORDER BY Asset.taken_date, af.timelapse_idx
@@ -65,17 +65,17 @@ INSERT INTO LocalSequences (
 	, existing_series_is_auto
 	, existing_series_selection
 	, taken_date
-	, dirname
+	, directory
 	, exif_make
 	, exif_model
 	, timelapse_idx
 	, local_seq_id
 	, is_seq_start
 )
-SELECT file_id, asset_id, asset_type, file_ext, series_id, series_type, is_auto, is_series_selection, taken_date, dirname, exif_make, exif_model, timelapse_idx
+SELECT file_id, asset_id, asset_type, file_ext, series_id, series_type, is_auto, is_series_selection, taken_date, directory, exif_make, exif_model, timelapse_idx
 , CASE WHEN is_in_seq IS 1
 	THEN (SUM(COALESCE(is_seq_start, 0)) OVER (
-		PARTITION BY asset_type, file_ext, dirname, exif_make, exif_model
+		PARTITION BY asset_type, file_ext, directory, exif_make, exif_model
 		ORDER BY taken_date, timelapse_idx
 		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW))
 	ELSE NULL
@@ -98,19 +98,19 @@ WITH GroupedLocalSeqs AS (
 	, MIN(taken_date) AS seq_start_date
 	, COUNT(*) AS seq_len
 	FROM LocalSequences WHERE local_seq_id <> 0
-	GROUP BY asset_type, file_ext, dirname, exif_make, exif_model, local_seq_id
+	GROUP BY asset_type, file_ext, directory, exif_make, exif_model, local_seq_id
 	-- Early exit if local_seq_id perfectly maps to an existing_series_id
 	HAVING COUNT(DISTINCT existing_series_id) <> COUNT(DISTINCT local_seq_id) OR COUNT(COALESCE(existing_series_id, 0)) <> COUNT(existing_series_id)
 )
 , WithGlobalSeqId AS (
 	SELECT *
 	, DENSE_RANK() OVER (
-		ORDER BY asset_type, file_ext, dirname, exif_make, exif_model, seq_start_date
+		ORDER BY asset_type, file_ext, directory, exif_make, exif_model, seq_start_date
 	) AS seq_id
 	FROM GroupedLocalSeqs
 )
 , UniqueSeqIds AS (
-	SELECT asset_type, file_ext, dirname, exif_make, exif_model, local_seq_id, seq_start_date, is_seq_start, seq_len
+	SELECT asset_type, file_ext, directory, exif_make, exif_model, local_seq_id, seq_start_date, is_seq_start, seq_len
 	, seq_id + (SELECT COALESCE(MAX(series_id), 0) FROM AssetSeries) AS global_series_id
 	FROM WithGlobalSeqId
 )
@@ -129,7 +129,7 @@ WITH GroupedLocalSeqs AS (
 		ON gs.local_seq_id=ls.local_seq_id
 		AND gs.asset_type=ls.asset_type
 		AND gs.file_ext=ls.file_ext
-		AND gs.dirname=ls.dirname
+		AND gs.directory=ls.directory
 		AND gs.exif_make=ls.exif_make
 		AND gs.exif_model=ls.exif_model
 )

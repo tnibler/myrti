@@ -404,13 +404,30 @@ impl GeocodingDotInfoClient {
         };
         tracing::debug!(?response);
         let throttle_fac = 2u32.pow(self.n_retries.unwrap_or_default().min(12));
-        if !response.status().is_success() {
-            let body: ErrorResponse = response
-                .json()
-                .await
-                .wrap_err("error deserializing API response")?;
+        let status = response.status();
+        if !status.is_success() {
             *self.n_retries.get_or_insert_default() += 1;
             let retry_after = Duration::from_millis(1100) * throttle_fac;
+            let body_text = response
+                .text()
+                .await
+                .wrap_err("error getting response body")?;
+            let body: ErrorResponse = match serde_json::from_str(&body_text) {
+                Ok(r) => r,
+                Err(_) => {
+                    tracing::warn!(
+                        body_text,
+                        "geoding.info returned error {} with unexpected body",
+                        status
+                    );
+                    let until = Instant::now() + retry_after;
+                    self.state = State::ErrorUntil(until);
+                    return Err(GeocodingDotInfoError::ErrorWaitUntil(
+                        eyre!("API returned error {}: {}", status, body_text),
+                        until,
+                    ));
+                }
+            };
             match body.error.code.as_str() {
                 "invalid_api_key" => {
                     self.state = State::ErrorPermanent;

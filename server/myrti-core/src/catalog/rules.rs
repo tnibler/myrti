@@ -397,8 +397,8 @@ pub async fn video_packaging_due(conn: &mut PooledDbConn) -> Result<Vec<PackageV
     };
     Ok(ghi_tasks
         .into_iter()
-        .chain(video_tasks)
         .chain(ladder_tasks)
+        .chain(video_tasks)
         .chain(audio_tasks)
         .collect())
 }

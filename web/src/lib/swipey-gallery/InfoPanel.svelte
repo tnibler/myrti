@@ -28,9 +28,9 @@
       fileSize: result.exiftoolOutput.File.FileSize,
     };
     if (result.exiftoolOutput.QuickTime) {
-      md.video = {duration: result.exiftoolOutput.QuickTime.Duration};
+      md.video = { duration: result.exiftoolOutput.QuickTime.Duration };
     }
-    return md
+    return md;
   });
 
   const locale = 'en-GB';
@@ -116,16 +116,8 @@
     <InfoPanelMap lonLat={asset.geotag.lonLat} />
   {/if}
 
-
   {#await assetMetadata then metadata}
     <ul class="mt-8">
-      <li>
-        {asset.repFile.pathInRoot}
-      </li>
-
-      <li>
-        {dayjs.utc(asset.takenDate).format('LLL')}
-      </li>
       {#each metadata.entries as [key, value]}
         <li>{key}: {value}</li>
       {/each}

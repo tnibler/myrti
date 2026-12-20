@@ -94,7 +94,11 @@ impl SchedulerHandle {
         storage: Storage,
         map_tiles: MapTiles,
         config: Arc<Mutex<Config>>,
-    ) -> (Self, broadcast::Receiver<MessageFromScheduler>, JoinHandle<()>) {
+    ) -> (
+        Self,
+        broadcast::Receiver<MessageFromScheduler>,
+        JoinHandle<()>,
+    ) {
         let (from_us_send, from_us_recv) = broadcast::channel(100);
         let (from_indexing_send, from_indexing_recv) = mpsc::unbounded_channel();
         let indexing_actor =
@@ -452,7 +456,9 @@ impl Scheduler {
     async fn on_map_download_result(&mut self, result: Result<usize>) {
         match result {
             Ok(n_downloaded) => {
-                tracing::info!("Downloaded {n_downloaded} map tiles");
+                if n_downloaded > 0 {
+                    tracing::info!("Downloaded {n_downloaded} map tiles");
+                }
                 let auto_download = self.config.lock().unwrap().auto_download_maps;
                 if self.recheck_map_tiles && auto_download {
                     self.map_tile_downloader.start_download_tiles_task();

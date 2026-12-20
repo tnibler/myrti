@@ -181,7 +181,7 @@ impl MapTilesDownloader {
     }
 }
 
-#[tracing::instrument(level = "debug", skip_all, err)]
+#[tracing::instrument(level = "trace", skip_all, err)]
 async fn download_tiles(
     pool: DbPool,
     map_tiles: MapTiles,

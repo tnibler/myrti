@@ -359,7 +359,7 @@ impl Scheduler {
             self.dropped_image_jobs = true;
         }
         if let Some(actor) = self.geocode_actor.as_mut() {
-            actor.msg_new_assets()?;
+            _ = actor.msg_new_assets();
         }
         match &asset.sp {
             AssetSpe::Video(video) => {

@@ -167,7 +167,10 @@ async fn get_thumbnail(
         },
         Ok(r) => r,
     };
-    let headers = [(header::CONTENT_TYPE, content_type)];
+    let headers = [
+        (header::CONTENT_TYPE, content_type),
+        (header::CACHE_CONTROL, "private, max-age=604800"),
+    ];
     let body = AsyncReadBody::new(read);
     // TODO add size hint for files https://github.com/tokio-rs/axum/discussions/2074
     return Ok((headers, body).into_response());
@@ -269,6 +272,10 @@ async fn get_original_file(
         .map(|s| s.to_lowercase() == "true")
         .unwrap_or(false);
     let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CACHE_CONTROL,
+        "public, max-age=31536000".parse().unwrap(),
+    );
     if let Some(file_name) = path.file_name() {
         let mut s = match download {
             true => OsString::from("attachment; filename=\""),

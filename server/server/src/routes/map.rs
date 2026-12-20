@@ -1,7 +1,7 @@
 use axum::{
     Json, Router,
     extract::{Path, State},
-    http::{StatusCode, header::CONTENT_TYPE},
+    http::{StatusCode, header},
     response::{IntoResponse, Response},
     routing::get,
 };
@@ -28,7 +28,10 @@ pub struct MapInfo {
 
 async fn get_tilejson(State(app_state): State<SharedState>) -> ApiResult<Response> {
     let tilejson = app_state.map_tiles.get_tilejson().await?;
-    let headers = [(CONTENT_TYPE, "application/json")];
+    let headers = [
+        (header::CONTENT_TYPE, "application/json"),
+        (header::CACHE_CONTROL, "public, max-age=31536000"),
+    ];
     Ok((headers, tilejson).into_response())
 }
 
@@ -37,9 +40,10 @@ async fn get_tile_data(
     State(app_state): State<SharedState>,
 ) -> Response {
     let data = app_state.map_tiles.get_tile(z, x, y).await.unwrap();
+    let headers = [(header::CACHE_CONTROL, "public, max-age=31536000")];
     match data {
         None => StatusCode::NOT_FOUND.into_response(),
-        Some(data) => data.into_response(),
+        Some(data) => (headers, data).into_response(),
     }
 }
 
@@ -57,8 +61,7 @@ async fn get_map_info(State(app_state): State<SharedState>) -> ApiResult<Json<Ma
 #[utoipa::path(get, path = "/api/map/assetPoints", responses((status=200, body=String)))]
 async fn get_all_assets_geojson(State(app_state): State<SharedState>) -> ApiResult<Response> {
     let conn = app_state.pool.get().await?;
-    let geojson = interact!(conn, repository::asset::get_all_assets_geojson)
-    .await??;
-    let headers = [(CONTENT_TYPE, "application/geo+json")];
+    let geojson = interact!(conn, repository::asset::get_all_assets_geojson).await??;
+    let headers = [(header::CONTENT_TYPE, "application/geo+json")];
     Ok((headers, geojson).into_response())
 }

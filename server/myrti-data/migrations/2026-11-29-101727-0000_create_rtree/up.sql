@@ -45,7 +45,7 @@ BEGIN
   AND AssetGeotag.gps_latitude IS NOT NULL AND AssetGeotag.gps_longitude IS NOT NULL;
 END;
 
-CREATE TRIGGER GeoIndex_Update_Geotag
+CREATE TRIGGER GeoIndex_Update_AssetGeotag
 AFTER UPDATE OF gps_latitude, gps_longitude
 ON AssetGeotag
 BEGIN
@@ -56,18 +56,30 @@ BEGIN
   , lon_max = NEW.gps_lon_float
   WHERE GeoIndex.asset_id IN (
     SELECT Asset.asset_id FROM Asset
-    WHERE Asset.geotag_source_id = NEW.asset_id
+    WHERE COALESCE(Asset.asset_id, Asset.geotag_source_id) = NEW.asset_id
   );
-  DELETE FROM GeoIndex WHERE NOT EXISTS (
-    SELECT 1 FROM AssetGeotag
-    WHERE AssetGeotag.gps_latitude IS NOT NULL AND AssetGeotag.gps_longitude IS NOT NULL
-    AND AssetGeotag.asset_id = GeoIndex.asset_id
-  );
+  DELETE FROM GeoIndex
+  WHERE GeoIndex.asset_id IN (
+    SELECT Asset.asset_id FROM Asset
+    WHERE COALESCE(Asset.asset_id, Asset.geotag_source_id) = NEW.asset_id
+  )
+  AND (NEW.gps_latitude IS NULL OR NEW.gps_longitude IS NULL);
 END;
 
 CREATE TRIGGER GeoIndex_Delete_Asset
 BEFORE DELETE
 ON Asset
 BEGIN
-    DELETE FROM GeoIndex WHERE GeoIndex.asset_id = OLD.asset_id;
+  DELETE FROM GeoIndex WHERE GeoIndex.asset_id = OLD.asset_id;
+END;
+
+CREATE TRIGGER GeoIndex_Delete_AssetGeotag
+BEFORE DELETE
+ON AssetGeotag
+BEGIN
+  DELETE FROM GeoIndex
+  WHERE GeoIndex.asset_id IN (
+    SELECT Asset.asset_id FROM Asset
+    WHERE COALESCE(Asset.asset_id, Asset.geotag_source_id) = OLD.asset_id
+  );
 END;

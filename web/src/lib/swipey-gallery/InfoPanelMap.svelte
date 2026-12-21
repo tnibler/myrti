@@ -6,6 +6,8 @@
   import { makeMapOptions } from '@lib/maplibre-utils';
 
   const { lonLat }: { lonLat: [number, number] } = $props();
+  let marker: maplibregl.Marker | null = null;
+  const defaultZoom = 13;
 
   onMount(() => {
     maplibregl.setWorkerUrl(workerUrl);
@@ -13,17 +15,25 @@
       makeMapOptions({
         container: 'panelMapContainer',
         center: lonLat,
-        zoom: 13,
+        zoom: defaultZoom,
         interactive: false,
         attributionControl: false,
       }),
     )
       .addControl(new maplibregl.AttributionControl({ compact: true }))
       .addControl(new maplibregl.NavigationControl({ showZoom: true, showCompass: false }));
-    new maplibregl.Marker().setLngLat(lonLat).addTo(map);
+    marker = new maplibregl.Marker().setLngLat(lonLat).addTo(map);
     return () => {
       map.remove();
     };
+  });
+
+  $effect(() => {
+    if (marker) {
+      marker.setLngLat(lonLat);
+      marker._map.setCenter(lonLat);
+      marker._map.setZoom(defaultZoom);
+    }
   });
 </script>
 

@@ -4,10 +4,9 @@
   import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
   import { goto, path, url } from 'elegua';
   import { onMount } from 'svelte';
-  import { layers, namedFlavor } from '@protomaps/basemaps';
   import Marker from '@lib/map/Marker.svelte';
   import * as R from 'remeda';
-  import { getSectionsInGeoBbox, getSegmentsInGeoBbox, type AssetId } from '@api/myrti';
+  import { getMapInfo, getSectionsInGeoBbox, getSegmentsInGeoBbox, type AssetId } from '@api/myrti';
   import { setGalleryContext, type GalleryContext } from '@lib/swipey-gallery/context';
   import {
     createTimeline,
@@ -15,7 +14,7 @@
     type TimelineOptions,
   } from '@lib/timeline-grid/timeline.svelte';
   import { intl } from '@lib/i18next';
-  import { X } from '@lucide/svelte';
+  import { BookMarkedIcon, X } from '@lucide/svelte';
   import TimelineGrid from '@lib/timeline-grid/TimelineGrid.svelte';
   import { createMapListener, makeMapOptions } from '@lib/maplibre-utils';
 
@@ -38,12 +37,14 @@
   setGalleryContext(galleryContext);
 
   let markers = $state({});
-  let clusterMarkers: Record<AssetId, { markerAsset: { id: AssetId } }> = $state({});
+  let clusterMarkers: Record<AssetId, { markerAsset: { id: AssetId }; assetIds: AssetId[] }> =
+    $state({});
   let map: maplibregl.Map | null = $state(null);
 
   let isTimelineOpen = $derived($url.searchParams.get('timeline') === '1');
   let timelineBbox = $state(null);
   let dataSource = $state(null);
+  const mapInfo = getMapInfo();
 
   $effect(() => {
     if (!isTimelineOpen && openedAssetId !== null) {
@@ -121,6 +122,18 @@
         },
       });
     });
+    mapInfo.then((resp) => {
+      const info = resp.data;
+      if (info.assetBounds) {
+        map_.fitBounds(
+          [
+            [info.assetBounds.lonMin, info.assetBounds.latMin],
+            [info.assetBounds.lonMax, info.assetBounds.latMax],
+          ],
+          { padding: 100 },
+        );
+      }
+    });
 
     async function updateMarkers() {
       const features = map_.querySourceFeatures('assets');
@@ -144,14 +157,8 @@
           };
         });
         const newest = R.firstBy(leaves, (a) => -a.takenDate);
-        const margin = 1e-4;
-        const lonMin = R.firstBy(leaves, (a) => a.coords[0]).coords[0] - margin;
-        const lonMax = R.firstBy(leaves, (a) => -a.coords[0]).coords[0] + margin;
-        const latMin = R.firstBy(leaves, (a) => a.coords[1]).coords[1] - margin;
-        const latMax = R.firstBy(leaves, (a) => -a.coords[1]).coords[1] + margin;
         newClusterMarkers[newest.assetId] = {
           markerAsset: newest,
-          bbox: { lonMin, lonMax, latMin, latMax },
           assetIds: leaves.map((a) => a.assetId),
           clusterId: props.cluster_id,
           coords: features[i].geometry.coordinates,
@@ -181,7 +188,7 @@
         $url.searchParams.set('z', `${zoom}`);
         $url.searchParams.set('lat', `${center.lat}`);
         $url.searchParams.set('lon', `${center.lng}`);
-        goto($url)
+        goto($url);
         mapStateFrom.fromUrl = false;
       }
       const bounds = map_.getBounds();
@@ -286,29 +293,40 @@
   {/if}
 </div>
 
+{#snippet markerSnipped(id, nCluster)}
+  <div class="relative hover:scale-[1.33] transition-transform duration-150 hover:z-1000">
+    {#if nCluster && nCluster > 1}
+      <div
+        style:left="75%"
+        style:top="-5%"
+        class="absolute bg-blue-300 rounded-full flex items-center justify-center size-8 text-md"
+      >
+        {nCluster}
+      </div>
+    {/if}
+    <img
+      src="/api/files/{id}/thumbnail/small/avif"
+      class="w-[75px] border-2 border-blue-200 hover:border-blue-300 rounded-xl"
+    />
+  </div>
+{/snippet}
 {#each Object.entries(markers) as [id, marker] (id)}
   <Marker
     {map}
+    class={'hover:z-10'}
     lnglat={marker.coords}
     onclick={() => {
       onSingleMarkerClicked(marker);
-    }}
+    }}>{#snippet content()}{@render markerSnipped(id)}{/snippet}</Marker
   >
-    {#snippet content()}
-      <img src="/api/files/{id}/thumbnail/small/avif" class="rounded-lg" style="width: 100px;" />
-    {/snippet}
-  </Marker>
 {/each}
 {#each Object.entries(clusterMarkers) as [id, marker] (id)}
   <Marker
     {map}
+    class={'hover:z-10'}
     lnglat={marker.coords}
     onclick={() => {
       onClusterClicked(marker);
-    }}
+    }}>{#snippet content()}{@render markerSnipped(id, marker.assetIds.length)}{/snippet}</Marker
   >
-    {#snippet content()}
-      <img src="/api/files/{id}/thumbnail/small/avif" class="rounded-lg" style="width: 100px;" />
-    {/snippet}
-  </Marker>
 {/each}

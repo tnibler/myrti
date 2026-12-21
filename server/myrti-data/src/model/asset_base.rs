@@ -95,7 +95,7 @@ pub struct GpsCoordsFixed {
 }
 
 impl GpsCoordsFixed {
-    pub const fn as_f64(&self) -> GpsCoords {
+    pub const fn to_f64(&self) -> GpsCoords {
         GpsCoords {
             lat: self.lat as f64 * 1e-9,
             lon: self.lon as f64 * 1e-9,
@@ -107,6 +107,15 @@ impl GpsCoordsFixed {
 pub struct GpsCoords {
     pub lat: f64,
     pub lon: f64,
+}
+
+impl GpsCoords {
+    pub const fn to_fixed(&self) -> GpsCoordsFixed {
+        GpsCoordsFixed {
+            lat: (self.lat * 1e9) as i64,
+            lon: (self.lon * 1e9) as i64,
+        }
+    }
 }
 
 impl AssetBase {

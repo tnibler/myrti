@@ -132,7 +132,7 @@ pub fn get_assets_without_rev_geocode(
         .wrap_err("error querying table Asset")?;
     Ok(rows
         .into_iter()
-        .map(|(id, lat, lon)| (id.into(), GpsCoordsFixed { lat, lon }.as_f64()))
+        .map(|(id, lat, lon)| (id.into(), GpsCoordsFixed { lat, lon }.to_f64()))
         .collect())
 }
 

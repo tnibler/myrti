@@ -3,8 +3,34 @@ use std::fmt::Display;
 
 macro_rules! impl_id {
     ($ident:ident) => {
-        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Copy, Hash, Serialize)]
-        pub struct $ident(pub i64);
+        #[derive(
+            Debug,
+            Clone,
+            PartialEq,
+            Eq,
+            PartialOrd,
+            Ord,
+            Copy,
+            Hash,
+            Serialize,
+            diesel::expression::AsExpression,
+        )]
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        pub struct $ident(#[diesel(serialize_as = diesel::sql_types::BigInt)] pub i64);
+
+        impl diesel::serialize::ToSql<diesel::sql_types::BigInt, diesel::sqlite::Sqlite>
+            for $ident
+        {
+            fn to_sql<'b>(
+                &'b self,
+                out: &mut diesel::serialize::Output<'b, '_, diesel::sqlite::Sqlite>,
+            ) -> diesel::serialize::Result {
+                <i64 as diesel::serialize::ToSql<
+                    diesel::sql_types::BigInt,
+                    diesel::sqlite::Sqlite,
+                >>::to_sql(&self.0, out)
+            }
+        }
 
         impl From<i64> for $ident {
             fn from(value: i64) -> Self {

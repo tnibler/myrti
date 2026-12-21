@@ -26,7 +26,12 @@
     flake-utils.lib.eachDefaultSystem (system: let
       vipsOverlay = final: prev: {
         vips = prev.vips.overrideAttrs (old: {
-          libjpeg = prev.mozjpeg;
+          src = prev.fetchFromGitHub {
+            owner = "libvips";
+            repo = "libvips";
+            rev = "e01a4797cabe77d457fdfa7d776b7a7e7ca6d6a7";
+            hash = "sha256-RpbNiuEicnRTxdB6o63CGdiq2Y3+/QEimtnnOn6EoT0=";
+          };
         });
       };
       pkgs = import nixpkgs {
@@ -189,7 +194,7 @@
         ];
 
         hardeningDisable = ["fortify"];
-        LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [pkgs.glib pkgs.vips];
+        LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [pkgs.glib pkgs.vips pkgs.stdenv.cc.cc.lib];
         LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
       };
     });

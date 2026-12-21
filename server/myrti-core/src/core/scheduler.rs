@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::{str::FromStr, time::Duration};
 
-use camino::Utf8Path as Path;
+use camino::{Utf8Path as Path, Utf8PathBuf as PathBuf};
 use eyre::{Context, Result, eyre};
 use strum::EnumCount;
 use tokio::sync::{broadcast, mpsc};
@@ -38,6 +38,7 @@ pub enum SchedulerMessage {
     PauseVideoPackaging,
     ResumeVideoPackaging,
     Shutdown,
+    AssetGeotagChanged,
 }
 
 #[derive(Debug)]
@@ -593,6 +594,14 @@ impl Scheduler {
                     }
                 }
             },
+            SchedulerMessage::AssetGeotagChanged => {
+                if self.config.lock().unwrap().auto_download_maps {
+                    self.recheck_map_tiles = !self.map_tile_downloader.start_download_tiles_task();
+                }
+                if let Some(actor) = self.geocode_actor.as_mut() {
+                    _ = actor.msg_new_assets();
+                }
+            }
             SchedulerMessage::PauseAllProcessing => {
                 self.image_proc.pause_all();
                 self.video_proc.pause_all();

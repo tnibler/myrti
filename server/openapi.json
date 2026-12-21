@@ -246,6 +246,36 @@
         }
       }
     },
+    "/api/assets/setGeotag": {
+      "post": {
+        "tags": [
+          "crate::routes::asset"
+        ],
+        "operationId": "setAssetGeotag",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAssetGeotagRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetAssetGeotagResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/assets/{id}": {
       "get": {
         "tags": [
@@ -1908,6 +1938,101 @@
         ],
         "discriminator": {
           "propertyName": "type"
+        }
+      },
+      "SetAssetGeotagRequest": {
+        "type": "object",
+        "required": [
+          "assetIds",
+          "geotag"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          },
+          "geotag": {
+            "$ref": "#/components/schemas/SetAssetGeotagTo"
+          }
+        }
+      },
+      "SetAssetGeotagResponse": {
+        "type": "object",
+        "required": [
+          "assets"
+        ],
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetWithSpe"
+            }
+          }
+        }
+      },
+      "SetAssetGeotagTo": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "lat",
+              "lon",
+              "geotagType"
+            ],
+            "properties": {
+              "geotagType": {
+                "type": "string",
+                "enum": [
+                  "location"
+                ]
+              },
+              "lat": {
+                "type": "number",
+                "format": "double"
+              },
+              "lon": {
+                "type": "number",
+                "format": "double"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "assetId",
+              "geotagType"
+            ],
+            "properties": {
+              "assetId": {
+                "$ref": "#/components/schemas/AssetId"
+              },
+              "geotagType": {
+                "type": "string",
+                "enum": [
+                  "linkExistingAsset"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "geotagType"
+            ],
+            "properties": {
+              "geotagType": {
+                "type": "string",
+                "enum": [
+                  "none"
+                ]
+              }
+            }
+          }
+        ],
+        "discriminator": {
+          "propertyName": "geotagType"
         }
       },
       "SetAssetIsSeriesSelectionResponse": {

@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use camino::Utf8Path as Path;
 use chrono::Utc;
 use diesel::connection::SimpleConnection;
-use diesel::dsl::{json, update};
+use diesel::dsl::{delete, json, update};
 use diesel::sql_types::{BigInt, Integer, Json, Nullable, Text};
 use diesel::{insert_into, prelude::*};
 use eyre::{Context, Result, eyre};
@@ -21,14 +21,15 @@ use crate::db::DbConn;
 use crate::model::{
     self, Asset, AssetFile, AssetGeotag, AssetId, AssetLocation, AssetPathOnDisk, AssetRootDirId,
     AssetSpe, AssetThumbnail, AssetThumbnailId, AssetType, CreateAsset, CreateAssetSpe,
-    DuplicateFileId, FileId, GpsCoordsFixed, GpsSource, Image, IsOriginalStreamable,
+    DuplicateFileId, FileId, GpsCoords, GpsCoordsFixed, GpsSource, Image, IsOriginalStreamable,
     MirrorCorrection, OriginalStreaming, RotationCorrection, Size, ThumbnailType, TimestampInfo,
     Video,
 };
 use crate::repository::db_entity::{
     DbAssetFile, DbAssetGeotag, DbImageFile, DbInsertAssetFile, DbInsertVideoFile, DbVideoFile,
+    GeotagLinkType,
 };
-use crate::repository::timeline::GeoBbox;
+use crate::repository::timeline::{AssetInTimelineExtra, GeoBbox};
 
 #[diesel::dsl::auto_type]
 pub(super) fn geocode_field(json_path: &'static str) -> _ {
@@ -183,6 +184,77 @@ pub fn get_asset(conn: &mut DbConn, id: AssetId) -> Result<Asset> {
         panic!("asset is neither image nor video, db constraints disallow this")
     })
 }
+
+pub fn get_asset_full(conn: &mut DbConn, id: AssetId) -> Result<(Asset, AssetInTimelineExtra)> {
+    use schema::{Asset, AssetFile};
+    let (db_asset, db_file, db_image, image_reprs_json, db_video, geotag_cols, geocode_fields): (
+        DbAsset,
+        DbAssetFile,
+        Option<DbImageFile>,
+        Option<String>,
+        Option<DbVideoFile>,
+        GeotagFields,
+        GeocodeFields,
+    ) = Asset::table
+        .find(id)
+        .inner_join(AssetFile::table.on(AssetFile::file_id.eq(Asset::rep_file_id)))
+        .left_join(schema::ImageFile::table.on(AssetFile::file_id.eq(schema::ImageFile::file_id)))
+        .left_join(
+            schema::ImageRepresentationsJson::table
+                .on(schema::ImageFile::file_id.eq(schema::ImageRepresentationsJson::file_id)),
+        )
+        .left_join(schema::VideoFile::table.on(AssetFile::file_id.eq(schema::VideoFile::file_id)))
+        .left_join(join_asset_geotag())
+        .left_join(join_geocode_results())
+        .select((
+            DbAsset::as_select(),
+            DbAssetFile::as_select(),
+            Option::<DbImageFile>::as_select(),
+            schema::ImageRepresentationsJson::image_representations.nullable(),
+            Option::<DbVideoFile>::as_select(),
+            select_geotag_fields(),
+            select_geocode_fields(),
+        ))
+        .first(conn)?;
+    let geotag = assemble_geotag(geotag_cols)?;
+    match (db_image, image_reprs_json, db_video) {
+        (Some(db_image), image_reprs_json, None) => {
+            let extra = AssetInTimelineExtra::Image {
+                representations: image_reprs_json.unwrap_or("[]".to_owned()),
+            };
+            Ok((
+                model::Asset {
+                    base: db_asset.try_into()?,
+                    sp: AssetSpe::Image(Image {
+                        file_id: FileId(db_file.file_id),
+                        image_format_name: db_image.image_format_name,
+                    }),
+                    rep_file: db_file.try_into()?,
+                    geotag,
+                    geocode: assemble_geocode(geocode_fields),
+                },
+                extra,
+            ))
+        }
+        (None, None, Some(db_video)) => {
+            let extra = AssetInTimelineExtra::Video {};
+            Ok((
+                model::Asset {
+                    base: db_asset.try_into()?,
+                    rep_file: db_file.try_into()?,
+                    sp: AssetSpe::Video(db_video.try_into()?),
+                    geotag,
+                    geocode: assemble_geocode(geocode_fields),
+                },
+                extra,
+            ))
+        }
+        other => {
+            panic!("invalid combination of Asset tables/columns: {other:?}");
+        }
+    }
+}
+
 pub fn get_asset_file(conn: &mut DbConn, id: FileId) -> Result<model::AssetFile> {
     schema::AssetFile::table
         .find(id.0)
@@ -476,7 +548,11 @@ pub fn delete_thumbnails_for_file(conn: &mut DbConn, file_ids: Option<&[FileId]>
     }
 }
 
-#[instrument(skip_all, fields(path=create_asset.base.file_path.as_str()), level = "debug")]
+#[instrument(
+    skip_all,
+    fields(path=create_asset.base.file_path.as_str()),
+    level = "debug",
+)]
 pub fn create_asset(conn: &mut DbConn, create_asset: CreateAsset) -> Result<AssetId> {
     let timezone_offset: Option<_> = match create_asset.base.timestamp_info {
         TimestampInfo::TzCertain(tz)
@@ -1149,8 +1225,7 @@ pub fn get_all_assets_geojson(conn: &mut DbConn) -> Result<String> {
     ) 
     SELECT json_object('type', 'FeatureCollection', 'features', json_group_array(json(feature))) AS point_features FROM point_features;
         "#,
-    )
-    .get_result(conn)?;
+    ).get_result(conn)?;
     Ok(geojson.point_features)
 }
 
@@ -1219,10 +1294,12 @@ pub fn get_video_mp4_rotation_metadata(conn: &mut DbConn, file_id: FileId) -> Re
     SELECT json_extract(side_data, '$.rotation') AS rotation
     FROM SideData
     WHERE json_extract(side_data, '$.side_data_type') = 'Display Matrix';
-        "#)
-        .bind::<diesel::sql_types::BigInt, _>(file_id.0)
-        .get_result(conn).optional()
-        .wrap_err("Error querying VideoFile rotation metadata")?;
+        "#,
+    )
+    .bind::<diesel::sql_types::BigInt, _>(file_id.0)
+    .get_result(conn)
+    .optional()
+    .wrap_err("Error querying VideoFile rotation metadata")?;
     Ok(rotation.map(|r| r.rotation))
 }
 
@@ -1354,4 +1431,114 @@ pub fn steal_missing_geotags(conn: &mut DbConn) -> Result<()> {
     //     changed.len()
     // );
     Ok(())
+}
+
+#[tracing::instrument(level = "debug", skip(conn))]
+pub fn set_asset_geotag(conn: &mut DbConn, asset_ids: &[AssetId], coords: GpsCoords) -> Result<()> {
+    let coords = coords.to_fixed();
+    let first_asset_id = asset_ids
+        .first()
+        .ok_or(eyre!("asset_ids must not be empty"))?;
+    conn.immediate_transaction(|conn| {
+        insert_into(AssetGeotagTbl::table)
+            .values((
+                AssetGeotagTbl::gps_latitude.eq(coords.lat),
+                AssetGeotagTbl::gps_longitude.eq(coords.lon),
+                AssetGeotagTbl::gps_source.eq(GpsSource::User),
+                AssetGeotagTbl::asset_id.eq(first_asset_id),
+            ))
+            .on_conflict(AssetGeotagTbl::asset_id)
+            .do_update()
+            .set((
+                AssetGeotagTbl::gps_latitude.eq(coords.lat),
+                AssetGeotagTbl::gps_longitude.eq(coords.lon),
+                AssetGeotagTbl::gps_source.eq(GpsSource::User),
+                AssetGeotagTbl::asset_id.eq(first_asset_id),
+            ))
+            .execute(conn)
+            .wrap_err("error inserting into table AssetGeotag")?;
+        update(schema::Asset::table)
+            .filter(schema::Asset::asset_id.eq_any(&asset_ids[1..]))
+            .set((
+                schema::Asset::geotag_source_id.eq(first_asset_id),
+                schema::Asset::geotag_link_type.eq(GeotagLinkType::User),
+            ))
+            .execute(conn)
+            .wrap_err("error updating table Asset")?;
+        update(schema::Asset::table)
+            .filter(schema::Asset::asset_id.eq(first_asset_id))
+            .set((
+                schema::Asset::geotag_source_id.eq::<Option<i64>>(None),
+                schema::Asset::geotag_link_type.eq::<Option<GeotagLinkType>>(None),
+            ))
+            .execute(conn)
+            .wrap_err("error updating table Asset")?;
+
+        delete(AssetGeotagTbl::table)
+            .filter(AssetGeotagTbl::asset_id.eq_any(&asset_ids[1..]))
+            .execute(conn)
+            .wrap_err("error deleting from table AssetGeotag")?;
+
+        delete(AssetGeocode::table)
+            .filter(AssetGeocode::asset_id.eq_any(asset_ids))
+            .execute(conn)
+            .wrap_err("error deleting from table AssetGeocode")?;
+        Ok(())
+    })
+}
+
+#[tracing::instrument(level = "debug", skip(conn))]
+pub fn set_asset_geotag_link(
+    conn: &mut DbConn,
+    asset_ids: &[AssetId],
+    link_to_id: AssetId,
+) -> Result<()> {
+    conn.immediate_transaction(|conn| {
+        update(schema::Asset::table)
+            .filter(
+                schema::Asset::asset_id
+                    .eq_any(asset_ids)
+                    .or(schema::Asset::geotag_source_id.eq_any(asset_ids)),
+            )
+            .set((
+                schema::Asset::geotag_source_id.eq(link_to_id),
+                schema::Asset::geotag_link_type.eq(coalesce_int(
+                    schema::Asset::geotag_link_type,
+                    GeotagLinkType::User.as_sql::<Integer>(),
+                )
+                .nullable()),
+            ))
+            .execute(conn)
+            .wrap_err("error updating table Asset")?;
+
+        delete(AssetGeotagTbl::table)
+            .filter(AssetGeotagTbl::asset_id.eq_any(asset_ids))
+            .execute(conn)
+            .wrap_err("error deleting from table AssetGeotag")?;
+
+        delete(AssetGeocode::table)
+            .filter(AssetGeocode::asset_id.eq_any(asset_ids))
+            .execute(conn)
+            .wrap_err("error deleting from table AssetGeocode")?;
+        Ok(())
+    })
+}
+
+#[tracing::instrument(level = "debug", skip(conn))]
+pub fn delete_asset_geotag(conn: &mut DbConn, asset_ids: &[AssetId]) -> Result<()> {
+    conn.immediate_transaction(|conn| {
+        delete(AssetGeotagTbl::table)
+            .filter(AssetGeotagTbl::asset_id.eq_any(asset_ids))
+            .execute(conn)
+            .wrap_err("error deleting from table AssetGeotag")?;
+        update(schema::Asset::table)
+            .set((
+                schema::Asset::geotag_link_type.eq::<Option<GeotagLinkType>>(None),
+                schema::Asset::geotag_source_id.eq::<Option<AssetId>>(None),
+            ))
+            .execute(conn)
+            .wrap_err("error updating table Asset")?;
+        Ok::<_, eyre::Report>(())
+    })
+    .wrap_err("error deleting asset geotag")
 }

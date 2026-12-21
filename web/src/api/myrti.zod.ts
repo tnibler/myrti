@@ -150,6 +150,92 @@ export const setAssetsHiddenBody = zod.object({
   what: zod.enum(['hide', 'unhide']),
 });
 
+export const setAssetGeotagBody = zod.object({
+  assetIds: zod.array(zod.string()),
+  geotag: zod.union([
+    zod.object({
+      geotagType: zod.enum(['location']),
+      lat: zod.number(),
+      lon: zod.number(),
+    }),
+    zod.object({
+      assetId: zod.string(),
+      geotagType: zod.enum(['linkExistingAsset']),
+    }),
+    zod.object({
+      geotagType: zod.enum(['none']),
+    }),
+  ]),
+});
+
+export const setAssetGeotagResponse = zod.object({
+  assets: zod.array(
+    zod
+      .object({
+        assetId: zod.string(),
+        geotag: zod
+          .object({
+            geotagSourceId: zod.string().nullish(),
+            lonLat: zod.array(zod.number()).nullish(),
+          })
+          .nullish(),
+        location: zod
+          .object({
+            city: zod.string().nullish(),
+            country: zod.string(),
+            name: zod.string().nullish(),
+            state: zod.string().nullish(),
+          })
+          .nullish(),
+        repFile: zod.object({
+          addedAt: zod.string().datetime({}),
+          assetRootId: zod.string(),
+          directory: zod.string(),
+          fileId: zod.string(),
+          filename: zod.string(),
+          height: zod.number(),
+          mimeType: zod.string(),
+          mirrorCorrection: zod.enum(['none', 'horizontal', 'vertical']),
+          rotationCorrection: zod.number(),
+          thumbhash: zod.string().nullish(),
+          width: zod.number(),
+        }),
+        takenDate: zod.string().datetime({}),
+      })
+      .and(
+        zod.union([
+          zod
+            .object({
+              representations: zod.array(
+                zod.object({
+                  format: zod.string(),
+                  height: zod.number(),
+                  id: zod.string(),
+                  size: zod.number(),
+                  width: zod.number(),
+                }),
+              ),
+            })
+            .and(
+              zod.object({
+                assetType: zod.enum(['image']),
+              }),
+            ),
+          zod
+            .object({
+              hasDash: zod.boolean(),
+            })
+            .and(
+              zod.object({
+                assetType: zod.enum(['video']),
+              }),
+            ),
+        ]),
+      )
+      .and(zod.object({})),
+  ),
+});
+
 export const getAssetParams = zod.object({
   id: zod.string().describe('AssetId'),
 });

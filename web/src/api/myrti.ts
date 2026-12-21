@@ -376,6 +376,57 @@ export type SegmentTypeOneOfThree = {
 
 export type SegmentType = SegmentTypeOneOf | SegmentTypeOneOfThree;
 
+export interface SetAssetGeotagRequest {
+  assetIds: AssetId[];
+  geotag: SetAssetGeotagTo;
+}
+
+export interface SetAssetGeotagResponse {
+  assets: AssetWithSpe[];
+}
+
+export type SetAssetGeotagToOneOfGeotagType =
+  (typeof SetAssetGeotagToOneOfGeotagType)[keyof typeof SetAssetGeotagToOneOfGeotagType];
+
+// eslint-disable-next-line @typescript-eslint/no-redeclare
+export const SetAssetGeotagToOneOfGeotagType = {
+  location: 'location',
+} as const;
+
+export type SetAssetGeotagToOneOf = {
+  geotagType: SetAssetGeotagToOneOfGeotagType;
+  lat: number;
+  lon: number;
+};
+
+export type SetAssetGeotagToOneOfThreeGeotagType =
+  (typeof SetAssetGeotagToOneOfThreeGeotagType)[keyof typeof SetAssetGeotagToOneOfThreeGeotagType];
+
+// eslint-disable-next-line @typescript-eslint/no-redeclare
+export const SetAssetGeotagToOneOfThreeGeotagType = {
+  linkExistingAsset: 'linkExistingAsset',
+} as const;
+
+export type SetAssetGeotagToOneOfThree = {
+  assetId: AssetId;
+  geotagType: SetAssetGeotagToOneOfThreeGeotagType;
+};
+
+export type SetAssetGeotagToOneOfFiveGeotagType =
+  (typeof SetAssetGeotagToOneOfFiveGeotagType)[keyof typeof SetAssetGeotagToOneOfFiveGeotagType];
+
+// eslint-disable-next-line @typescript-eslint/no-redeclare
+export const SetAssetGeotagToOneOfFiveGeotagType = {
+  none: 'none',
+} as const;
+
+export type SetAssetGeotagToOneOfFive = {
+  geotagType: SetAssetGeotagToOneOfFiveGeotagType;
+};
+
+export type SetAssetGeotagTo =
+  SetAssetGeotagToOneOf | SetAssetGeotagToOneOfThree | SetAssetGeotagToOneOfFive;
+
 export interface SetAssetIsSeriesSelectionResponse {
   /** All assets in the series */
   assetIds: AssetId[];
@@ -599,6 +650,13 @@ export const setAssetsHidden = <TData = AxiosResponse<void>>(
   return axios.post(`/api/assets/hidden`, hideAssetsRequest, options);
 };
 
+export const setAssetGeotag = <TData = AxiosResponse<SetAssetGeotagResponse>>(
+  setAssetGeotagRequest: SetAssetGeotagRequest,
+  options?: AxiosRequestConfig,
+): Promise<TData> => {
+  return axios.post(`/api/assets/setGeotag`, setAssetGeotagRequest, options);
+};
+
 export const getAsset = <TData = AxiosResponse<Asset>>(
   id: string,
   options?: AxiosRequestConfig,
@@ -818,6 +876,7 @@ export type AppendAssetsToAlbumResult = AxiosResponse<AppendAssetsResponse>;
 export type DeleteAlbumItemsResult = AxiosResponse<DeleteAlbumItems200>;
 export type GetAlbumThumbnailResult = AxiosResponse<string>;
 export type SetAssetsHiddenResult = AxiosResponse<void>;
+export type SetAssetGeotagResult = AxiosResponse<SetAssetGeotagResponse>;
 export type GetAssetResult = AxiosResponse<Asset>;
 export type SetAssetIsSeriesSelectionResult = AxiosResponse<SetAssetIsSeriesSelectionResponse>;
 export type GetDisableVideoTranscodingGlobsResult = AxiosResponse<DisableVideoTranscodingGlob[]>;

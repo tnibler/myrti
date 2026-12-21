@@ -56,7 +56,7 @@ export const getAlbumDetailsResponse = zod.object({
               repFile: zod.object({
                 addedAt: zod.string().datetime({}),
                 assetRootId: zod.string(),
-                directory: zod.unknown(),
+                directory: zod.string(),
                 fileId: zod.string(),
                 filename: zod.string(),
                 height: zod.number(),
@@ -173,7 +173,7 @@ export const getAssetResponse = zod.object({
   repFile: zod.object({
     addedAt: zod.string().datetime({}),
     assetRootId: zod.string(),
-    directory: zod.unknown(),
+    directory: zod.string(),
     fileId: zod.string(),
     filename: zod.string(),
     height: zod.number(),
@@ -394,7 +394,7 @@ export const getSectionsInGeoBboxResponse = zod.object({
                       repFile: zod.object({
                         addedAt: zod.string().datetime({}),
                         assetRootId: zod.string(),
-                        directory: zod.unknown(),
+                        directory: zod.string(),
                         fileId: zod.string(),
                         filename: zod.string(),
                         height: zod.number(),
@@ -465,7 +465,7 @@ export const getSectionsInGeoBboxResponse = zod.object({
                             repFile: zod.object({
                               addedAt: zod.string().datetime({}),
                               assetRootId: zod.string(),
-                              directory: zod.unknown(),
+                              directory: zod.string(),
                               fileId: zod.string(),
                               filename: zod.string(),
                               height: zod.number(),
@@ -602,7 +602,7 @@ export const getSegmentsInGeoBboxResponse = zod.object({
                   repFile: zod.object({
                     addedAt: zod.string().datetime({}),
                     assetRootId: zod.string(),
-                    directory: zod.unknown(),
+                    directory: zod.string(),
                     fileId: zod.string(),
                     filename: zod.string(),
                     height: zod.number(),
@@ -673,7 +673,7 @@ export const getSegmentsInGeoBboxResponse = zod.object({
                         repFile: zod.object({
                           addedAt: zod.string().datetime({}),
                           assetRootId: zod.string(),
-                          directory: zod.unknown(),
+                          directory: zod.string(),
                           fileId: zod.string(),
                           filename: zod.string(),
                           height: zod.number(),
@@ -782,7 +782,7 @@ export const getTimelineSectionsResponse = zod.object({
                       repFile: zod.object({
                         addedAt: zod.string().datetime({}),
                         assetRootId: zod.string(),
-                        directory: zod.unknown(),
+                        directory: zod.string(),
                         fileId: zod.string(),
                         filename: zod.string(),
                         height: zod.number(),
@@ -853,7 +853,7 @@ export const getTimelineSectionsResponse = zod.object({
                             repFile: zod.object({
                               addedAt: zod.string().datetime({}),
                               assetRootId: zod.string(),
-                              directory: zod.unknown(),
+                              directory: zod.string(),
                               fileId: zod.string(),
                               filename: zod.string(),
                               height: zod.number(),
@@ -981,7 +981,7 @@ export const getTimelineSegmentsResponse = zod.object({
                   repFile: zod.object({
                     addedAt: zod.string().datetime({}),
                     assetRootId: zod.string(),
-                    directory: zod.unknown(),
+                    directory: zod.string(),
                     fileId: zod.string(),
                     filename: zod.string(),
                     height: zod.number(),
@@ -1052,7 +1052,7 @@ export const getTimelineSegmentsResponse = zod.object({
                         repFile: zod.object({
                           addedAt: zod.string().datetime({}),
                           assetRootId: zod.string(),
-                          directory: zod.unknown(),
+                          directory: zod.string(),
                           fileId: zod.string(),
                           filename: zod.string(),
                           height: zod.number(),

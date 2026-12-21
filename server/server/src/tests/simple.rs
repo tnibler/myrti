@@ -309,7 +309,8 @@ async fn timeline_group_basic() {
                 match item {
                     TimelineItem::Asset(asset_with_spe) => {
                         assert_eq!(
-                            asset_with_spe.asset.rep_file.file_path(), *want_filename,
+                            asset_with_spe.asset.rep_file.file_path(),
+                            *want_filename,
                             "{:?}",
                             segments.segments
                         );
@@ -371,7 +372,8 @@ async fn timeline_group_basic() {
                 match item {
                     TimelineItem::Asset(asset_with_spe) => {
                         assert_eq!(
-                            asset_with_spe.asset.rep_file.file_path(), *want_filename,
+                            asset_with_spe.asset.rep_file.file_path(),
+                            *want_filename,
                             "{:?}",
                             segments.segments
                         );
@@ -460,7 +462,8 @@ async fn timeline_group_basic() {
                 match item {
                     TimelineItem::Asset(asset_with_spe) => {
                         assert_eq!(
-                            asset_with_spe.asset.rep_file.file_path(), *want_filename,
+                            asset_with_spe.asset.rep_file.file_path(),
+                            *want_filename,
                             "{:?}",
                             segments.segments
                         );
@@ -517,7 +520,8 @@ async fn timeline_group_basic() {
                 match item {
                     TimelineItem::Asset(asset_with_spe) => {
                         assert_eq!(
-                            asset_with_spe.asset.rep_file.file_path(), *want_filename,
+                            asset_with_spe.asset.rep_file.file_path(),
+                            *want_filename,
                             "{:?}",
                             segments.segments
                         );
@@ -1014,10 +1018,7 @@ async fn moving_asset_files_works() {
 
     {
         let assets = test.db_query(repository::asset::get_assets).await.unwrap();
-        let asset_paths = assets
-            .iter()
-            .map(|a| a.rep_file.file_path())
-            .collect_vec();
+        let asset_paths = assets.iter().map(|a| a.rep_file.file_path()).collect_vec();
         assert_eq!(asset_paths, &["GP010824.JPG"]);
 
         let resp = test
@@ -1044,10 +1045,7 @@ async fn moving_asset_files_works() {
 
     {
         let assets = test.db_query(repository::asset::get_assets).await.unwrap();
-        let asset_paths = assets
-            .iter()
-            .map(|a| a.rep_file.file_path())
-            .collect_vec();
+        let asset_paths = assets.iter().map(|a| a.rep_file.file_path()).collect_vec();
         assert_eq!(asset_paths, &["GP010824.jpg"]);
 
         let resp = test
@@ -1159,6 +1157,8 @@ pub trait AssetFileExt {
 
 impl AssetFileExt for crate::schema::asset::AssetFile {
     fn file_path(&self) -> String {
-        self.directory.join(&self.filename).into_string()
+        PathBuf::from(&self.directory)
+            .join(&self.filename)
+            .into_string()
     }
 }

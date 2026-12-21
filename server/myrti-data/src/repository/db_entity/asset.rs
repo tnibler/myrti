@@ -5,8 +5,8 @@ use eyre::{Context, Result, eyre};
 use std::borrow::Cow;
 
 use crate::model::{
-    AssetBase, AssetFile, AssetId, AssetRootDirId, AssetSeriesId, FileId, Image,
-    InSeries, OriginalStreaming, Size, TimestampInfo, Video,
+    AssetBase, AssetFile, AssetId, AssetRootDirId, AssetSeriesId, FileId, Image, InSeries,
+    OriginalStreaming, Size, TimestampInfo, Video,
 };
 use crate::repository::schema;
 use crate::repository::util::{datetime_from_db_repr, hash_vec8_to_u64};
@@ -172,7 +172,7 @@ impl TryFrom<DbAssetFile> for AssetFile {
             root_dir_id: AssetRootDirId(value.root_dir_id),
             file_type: value.file_type,
             directory: value.directory.into(),
-            filename: value.filename.into(),
+            filename: value.filename,
             added_at: datetime_from_db_repr(value.added_at)?,
             verified_at: datetime_from_db_repr(value.verified_at)?,
             deleted_on_disk: value.deleted_on_disk != 0,

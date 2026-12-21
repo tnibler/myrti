@@ -103,7 +103,7 @@ export interface AssetDetailsResponse {
 export interface AssetFile {
   addedAt: string;
   assetRootId: AssetRootDirId;
-  directory: Utf8PathBuf;
+  directory: string;
   fileId: FileId;
   filename: string;
   height: number;

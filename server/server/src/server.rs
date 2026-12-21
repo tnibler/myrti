@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use axum::{Router, http::Method};
-use camino::Utf8Path as Path;
+use camino::{Utf8Path as Path, Utf8PathBuf as PathBuf};
 use eyre::{Context, Result};
 use myrti_core::{
     config::Config,

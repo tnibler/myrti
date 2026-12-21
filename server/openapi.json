@@ -1297,7 +1297,7 @@
             "$ref": "#/components/schemas/AssetRootDirId"
           },
           "directory": {
-            "$ref": "#/components/schemas/Utf8PathBuf"
+            "type": "string"
           },
           "fileId": {
             "$ref": "#/components/schemas/FileId"

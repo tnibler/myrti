@@ -1,4 +1,3 @@
-use camino::Utf8PathBuf;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -22,7 +21,7 @@ pub enum AssetType {
 pub struct AssetFile {
     pub file_id: FileId,
     pub asset_root_id: AssetRootDirId,
-    pub directory: Utf8PathBuf,
+    pub directory: String,
     pub filename: String,
     pub width: i32,
     pub height: i32,
@@ -174,7 +173,7 @@ impl From<&model::AssetFile> for AssetFile {
         AssetFile {
             file_id: value.id.into(),
             asset_root_id: value.root_dir_id.into(),
-            directory: value.directory.clone(),
+            directory: value.directory.clone().into_string(),
             filename: value.filename.to_string(),
             width: value.size.width,
             height: value.size.height,

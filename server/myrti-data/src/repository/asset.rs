@@ -22,7 +22,8 @@ use crate::model::{
     self, Asset, AssetFile, AssetGeotag, AssetId, AssetLocation, AssetPathOnDisk, AssetRootDirId,
     AssetSpe, AssetThumbnail, AssetThumbnailId, AssetType, CreateAsset, CreateAssetSpe,
     DuplicateFileId, FileId, GpsCoordsFixed, GpsSource, Image, IsOriginalStreamable,
-    MirrorCorrection, OriginalStreaming, RotationCorrection, ThumbnailType, TimestampInfo, Video,
+    MirrorCorrection, OriginalStreaming, RotationCorrection, Size, ThumbnailType, TimestampInfo,
+    Video,
 };
 use crate::repository::db_entity::{
     DbAssetFile, DbAssetGeotag, DbImageFile, DbInsertAssetFile, DbInsertVideoFile, DbVideoFile,
@@ -723,23 +724,26 @@ pub fn get_video_files_with_no_acceptable_video_repr(
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct VideoQualityRung {
+    pub file_id: FileId,
+    pub asset_size: Size,
     pub bitrate_cap: i32,
-    pub minor_dim: i32,
+    pub ladder_minor_dim_upper: i32,
+    pub scaled_minor_dim: i32,
+    pub frame_rate: Option<(i32, i32)>,
 }
 
 #[instrument(skip(conn), level = "debug")]
-pub fn get_missing_video_ladders(
-    conn: &mut DbConn,
-) -> Result<Vec<(AssetFile, Video, VideoQualityRung)>> {
+pub fn get_missing_video_ladders(conn: &mut DbConn) -> Result<Vec<VideoQualityRung>> {
     let query = diesel::sql_query(
         r#"
-            WITH Ladder(dim_upper, dim_lower, bitrate) AS (
+            WITH ShrinkFactor(fac) AS (SELECT 1.0 / SQRT(2.0))
+            , Ladder(dim_upper, dim_lower, bitrate) AS (
                 SELECT r1.size AS dim_upper, (SELECT COALESCE(MAX(r2.size), 0) FROM VideoQualityLadder r2 WHERE r2.size < r1.size) AS dim_lower, r1.bitrate
                 FROM VideoQualityLadder r1
             )
             , Vidrep AS (SELECT *, MIN(VideoRepresentation.width, VideoRepresentation.height) AS minor_dim FROM VideoRepresentation)
             , FilteredAsset AS (
-                SELECT * FROM AssetFile
+                SELECT *, MIN(width, height) AS minor_dim FROM AssetFile
                 WHERE AssetFile.asset_type = 2 AND (NOT EXISTS (
                     SELECT 1 FROM DisableVideoTranscodingGlob
                     WHERE is_include = 0
@@ -753,46 +757,81 @@ pub fn get_missing_video_ladders(
                     AND AssetFile.file_path GLOB pattern
                 ))
             )
-            , MajorDim AS (SELECT file_id, MAX(width, height) AS minor_dim FROM FilteredAsset)
-            SELECT FilteredAsset.*, VideoFile.*, Ladder.dim_upper AS minor_dim, Ladder.bitrate AS bitrate FROM
-            FilteredAsset INNER JOIN VideoFile ON FilteredAsset.file_id = VideoFile.file_id
-            INNER JOIN MajorDim ON VideoFile.file_id = MajorDim.file_id
-            INNER JOIN Ladder ON MajorDim.minor_dim > Ladder.dim_upper
-            LEFT JOIN Vidrep
-            ON Vidrep.file_id = VideoFile.file_id
-            AND Ladder.dim_lower < Vidrep.minor_dim
-            AND Vidrep.minor_dim <= Ladder.dim_upper
-            AND Vidrep.bitrate_cap = Ladder.bitrate
-            WHERE Vidrep.file_id IS NULL
-            ORDER BY bitrate;
+            , ScaledDim AS (
+                SELECT FilteredAsset.file_id
+                , FilteredAsset.width AS asset_width
+                , FilteredAsset.height AS asset_height
+                , VideoFile.frame_rate_num
+                , VideoFile.frame_rate_denom
+                , Ladder.dim_upper AS ladder_dim_upper
+                , Ladder.bitrate AS ladder_bitrate
+                , CAST(
+                    ROUND(
+                        FilteredAsset.minor_dim * POW(
+                            (SELECT fac FROM ShrinkFactor)
+                            , ROUND(
+                                ln(CAST(Ladder.dim_upper AS REAL) / CAST(FilteredAsset.minor_dim AS REAL))
+                                   / ln((SELECT fac FROM ShrinkFactor)))
+                        )
+                    )
+                  AS INTEGER) AS scaled_minor_dim
+                FROM FilteredAsset INNER JOIN VideoFile ON FilteredAsset.file_id = VideoFile.file_id
+                , Ladder
+                WHERE FilteredAsset.minor_dim > Ladder.dim_upper
+            )
+            SELECT file_id
+            , asset_width
+            , asset_height
+            , ladder_dim_upper
+            , ladder_bitrate
+            , scaled_minor_dim
+            , frame_rate_num
+            , frame_rate_denom
+            FROM ScaledDim
+            WHERE NOT EXISTS (
+              SELECT 1 FROM VideoRepresentation vr
+              WHERE vr.file_id = ScaledDim.file_id
+              AND vr.bitrate_cap = ladder_bitrate
+              AND MIN(vr.width, vr.height) = scaled_minor_dim
+            )
+            ORDER BY ladder_bitrate ASC, asset_width * asset_height DESC;
         "#,
     );
     #[derive(Debug, Clone, QueryableByName)]
     struct Row {
-        #[diesel(embed)]
-        pub asset_file: DbAssetFile,
-        #[diesel(embed)]
-        pub video_file: DbVideoFile,
-        #[diesel(sql_type = diesel::sql_types::Integer)]
-        #[diesel(column_name = minor_dim)]
-        pub minor_dim: i32,
-        #[diesel(sql_type = diesel::sql_types::Integer)]
-        #[diesel(column_name = bitrate)]
-        pub bitrate: i32,
+        #[diesel(sql_type = BigInt)]
+        pub file_id: i64,
+        #[diesel(sql_type = Integer)]
+        pub asset_width: i32,
+        #[diesel(sql_type = Integer)]
+        pub asset_height: i32,
+        #[diesel(sql_type = Integer)]
+        pub ladder_bitrate: i32,
+        #[diesel(sql_type = Integer)]
+        pub ladder_dim_upper: i32,
+        #[diesel(sql_type = Integer)]
+        pub scaled_minor_dim: i32,
+        #[diesel(sql_type = Nullable<Integer>)]
+        pub frame_rate_num: Option<i32>,
+        #[diesel(sql_type = Nullable<Integer>)]
+        pub frame_rate_denom: Option<i32>,
     }
     let rows: Vec<Row> = query
         .load(conn)
         .wrap_err("error querying for VideoFiles with missing quality ladder")?;
     rows.into_iter()
         .map(|row| {
-            Ok((
-                AssetFile::try_from(row.asset_file)?,
-                Video::try_from(row.video_file)?,
-                VideoQualityRung {
-                    minor_dim: row.minor_dim,
-                    bitrate_cap: row.bitrate,
+            Ok(VideoQualityRung {
+                file_id: FileId(row.file_id),
+                asset_size: Size {
+                    width: row.asset_width,
+                    height: row.asset_height,
                 },
-            ))
+                bitrate_cap: row.ladder_bitrate,
+                ladder_minor_dim_upper: row.ladder_dim_upper,
+                scaled_minor_dim: row.scaled_minor_dim,
+                frame_rate: row.frame_rate_num.zip(row.frame_rate_denom),
+            })
         })
         .try_collect()
 }

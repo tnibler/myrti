@@ -344,38 +344,32 @@ pub async fn video_packaging_due(conn: &mut PooledDbConn) -> Result<Vec<PackageV
     .await??;
     let ladder_tasks = {
         let mut tasks = Vec::default();
-        for (asset_file, video, rung) in missing_ladder {
+        for rung in missing_ladder {
             let mp4_rotation: Option<i32> = interact!(conn, move |conn| {
-                repository::asset::get_video_mp4_rotation_metadata(conn, asset_file.id)
+                repository::asset::get_video_mp4_rotation_metadata(conn, rung.file_id)
             })
             .await??;
 
-            let minor = asset_file.size.width.min(asset_file.size.height);
-            let shrink_factor = f32::consts::FRAC_1_SQRT_2;
-            let exponent =
-                ((rung.minor_dim as f32 / minor as f32).ln() / shrink_factor.ln()).round();
-            let scale = shrink_factor.powf(exponent);
-            let out_width = (asset_file.size.width as f32 * scale).round() as i32;
-            let out_height = (asset_file.size.height as f32 * scale).round() as i32;
-            tracing::debug!(?asset_file.size, ?rung, ?exponent, ?out_width, ?out_height);
-            assert!(out_width > 0, "{:?}", out_width);
-            assert!(out_height > 0, "{:?}", out_height);
-            let out_height: u32 = out_height.try_into().expect("must be positive");
+            let out_minor_dim: u32 = rung.scaled_minor_dim.try_into().expect("must be positive");
 
-            let repr_name = format!("{}x{}-{}k", out_width, out_height, rung.bitrate_cap);
-            let video_out_key = storage_key::dash_file(
-                asset_file.id,
-                format_args!("{}x{}.mp4", asset_file.size.width, asset_file.size.height),
-            );
-            let keyframe_interval = (match video.frame_rate {
+            let repr_name = format!("{}p-{}k", out_minor_dim, rung.bitrate_cap);
+            let keyframe_interval = (match rung.frame_rate {
                 Some((nom, denom)) if nom > 0 && denom > 0 => (nom as f32) / (denom as f32),
                 _ => 30f32,
             } * 2f32)
                 .round()
                 .max(10.0) as i32;
-            let scale = match mp4_rotation {
-                Some(rot) if rot % 180 != 0 => Scale::WidthKeepAspect { width: out_height },
-                _ => Scale::HeightKeepAspect { height: out_height },
+
+            let minor_is_width = rung.asset_size.width < rung.asset_size.height;
+            let flip_dims = mp4_rotation.is_some_and(|rot| rot % 180 != 0);
+            let scale = if minor_is_width != flip_dims {
+                Scale::WidthKeepAspect {
+                    width: out_minor_dim,
+                }
+            } else {
+                Scale::HeightKeepAspect {
+                    height: out_minor_dim,
+                }
             };
             let video_target = VideoEncodingTarget {
                 codec: CodecTarget::AV1(av1::AV1Target {
@@ -387,10 +381,10 @@ pub async fn video_packaging_due(conn: &mut PooledDbConn) -> Result<Vec<PackageV
                 bitrate_cap: Some(rung.bitrate_cap.into()),
             };
             tasks.push(PackageVideo {
-                file_id: asset_file.id,
+                file_id: rung.file_id,
                 task: PackageVideoTask::TranscodeVideo(video_target),
                 repr_name,
-                output_key: video_out_key,
+                output_key: String::from("UNUSED"),
             });
         }
         tasks

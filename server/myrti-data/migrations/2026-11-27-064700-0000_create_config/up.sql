@@ -18,7 +18,7 @@ CREATE TABLE VideoQualityLadder (
 INSERT INTO VideoQualityLadder(size, bitrate) VALUES
   (1080, 3500)
   , (764, 1800)
-  , (372, 600)
+  , (382, 700)
 ;
 
 CREATE TABLE DisableVideoTranscodingGlob(

@@ -26,6 +26,7 @@ macro_rules! impl_from {
 
 impl_from!(std::io::Error);
 impl_from!(eyre::Error);
+impl_from!(myrti_data::db::InteractErrorString);
 
 pub type ApiResult<T> = Result<T, HttpError>;
 

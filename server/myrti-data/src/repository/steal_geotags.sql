@@ -86,15 +86,15 @@ WITH AssetMergeFields AS (
 )
 , best_before AS (
   SELECT src_id, dst_id, time_diff, lat, lon
-  , MAX(time_diff) OVER (PARTITION BY dst_id) AS best_time_diff
-  FROM candidate
-  WHERE time_diff < 0
-)
-, best_after AS (
-  SELECT src_id, dst_id, time_diff, lat, lon
   , MIN(time_diff) OVER (PARTITION BY dst_id) AS best_time_diff
   FROM candidate
   WHERE time_diff >= 0
+)
+, best_after AS (
+  SELECT src_id, dst_id, time_diff, lat, lon
+  , MAX(time_diff) OVER (PARTITION BY dst_id) AS best_time_diff
+  FROM candidate
+  WHERE time_diff < 0
 )
   -- link geotag if the source asset was taken within a very short time of the destination asset,
   -- or the previous and next assets with geotags are close in terms of distance and time
@@ -104,7 +104,7 @@ WITH AssetMergeFields AS (
   , best_before.time_diff AS diff_before
   , best_after.src_id AS src_after
   , best_after.time_diff AS diff_after
-  , MIN(COALESCE(-best_before.time_diff, best_after.time_diff), best_after.time_diff) AS best_diff
+  , MIN(COALESCE(best_before.time_diff, -best_after.time_diff), -best_after.time_diff) AS best_diff
   , 2 * 6371000
         * asin(sqrt(
             pow(sin((radians(best_before.lat) - radians(best_after.lat)) / 2), 2)
@@ -119,7 +119,7 @@ WITH AssetMergeFields AS (
 )
 , best_match AS (
   SELECT dst_id
-  , CASE WHEN -diff_before = best_diff
+  , CASE WHEN diff_before = best_diff
       THEN src_before
       ELSE src_after
     END AS src_id

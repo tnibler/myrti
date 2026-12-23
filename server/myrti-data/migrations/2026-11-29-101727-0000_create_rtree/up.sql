@@ -78,8 +78,13 @@ BEFORE DELETE
 ON AssetGeotag
 BEGIN
   DELETE FROM GeoIndex
-  WHERE GeoIndex.asset_id IN (
+  WHERE GeoIndex.asset_id NOT IN (
+    SELECT AssetGeotag.asset_id FROM AssetGeotag
+    WHERE AssetGeotag.gps_latitude IS NOT NULL AND AssetGeotag.gps_longitude IS NOT NULL
+  ) AND GeoIndex.asset_id NOT IN (
     SELECT Asset.asset_id FROM Asset
-    WHERE COALESCE(Asset.asset_id, Asset.geotag_source_id) = OLD.asset_id
-  );
+    INNER JOIN AssetGeotag ON  COALESCE(Asset.asset_id, Asset.geotag_source_id) = AssetGeotag.asset_id
+    WHERE AssetGeotag.gps_latitude IS NOT NULL AND AssetGeotag.gps_longitude IS NOT NULL
+  )
+;
 END;

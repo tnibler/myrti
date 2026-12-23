@@ -24,6 +24,7 @@ import {
   editTimelineGroup,
   setAssetTransformCorrection,
 } from '../../api/myrti';
+import * as Api from '../../api/myrti';
 import {
   createSeriesResponse,
   createTimelineGroupResponse,
@@ -99,6 +100,7 @@ export interface ITimelineGrid {
   removeFromGroupClicked: () => Promise<void>;
   addSelectedToExistingGroup: (groupId: string) => Promise<void>;
   setAssetSeriesSelection: (assetId: string, isSeriesSelection: boolean) => Promise<void>;
+  setAssetGeotag: (assetId: string, location: { geotagType: 'location', lon: number, lat: number; } | { geotagType: 'link', assetId: AssetId; }) => Promise<void>;
 
   getAsset: (id: AssetId) => AssetWithSpe;
   getAssetSeries: (id: AssetSeriesId) => AssetSeriesRef;
@@ -143,7 +145,7 @@ export type ScrollTarget = {
   year: number;
   month: number;
   progressInMonth: number;
-} | { kind: 'top' };
+} | { kind: 'top'; };
 
 export interface TimelineSource {
   getSections: (opts: AxiosRequestConfig | undefined) => Promise<AxiosResponse<TimelineSectionsResponse>>;
@@ -1287,6 +1289,39 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     }
   }
 
+  async function setAssetGeotag(assetId: string, geotag: { geotagType: 'location', lon: number, lat: number; } | { geotagType: 'link', assetId: AssetId; }): Promise<void> {
+    const params = (() => {
+      if (geotag.geotagType === 'location') {
+        return { geotagType: 'location' as const, lat: geotag.lat, lon: geotag.lon };
+      } else if (geotag.geotagType === 'link') {
+        return { geotagType: 'linkExistingAsset' as const, assetId: geotag.assetId };
+      } else if (geotag.geotagType === 'none') {
+        return { geotagType: 'none' as const };
+      }
+      throw new TypeError('invalid geotagType');
+    })();
+    const response = (await Api.setAssetGeotag({ assetIds: [assetId], geotag: params })).data;
+    const newAsset = response.assets[0];
+    assetsById.set(assetId, newAsset);
+    for (const [sectionIdx, section] of sections.entries()) {
+      if (section.segments !== null) {
+        for (const segment of section.segments) {
+          for (const item of segment.items) {
+            if (item.itemType === 'photoStack' && item.seriesId === newAsset.seriesId) {
+              layoutSection(sectionIdx);
+              statePublic.sections = sections;
+              return;
+            } else if (item.itemType === 'asset' && item.assetId === assetId) {
+              layoutSection(sectionIdx);
+              statePublic.sections = sections;
+              return;
+            }
+          }
+        }
+      }
+    }
+  };
+
   // TODO: exit creating group mode when selection is canceled or empty
   $effect(() => {
     if (state.state === 'creatingTimelineGroup' && selectedItems.size === 0) {
@@ -1651,6 +1686,7 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
     isItemSelected,
     clearSelection,
     hideSelectedAssets,
+    setAssetGeotag,
     get monthHeights() {
       return monthHeights;
     },

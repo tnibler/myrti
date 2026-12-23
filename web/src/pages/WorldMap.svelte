@@ -33,6 +33,9 @@
     setAssetSeriesSelection: async (assetId, isSeriesSelection) => {
       await timeline.setAssetSeriesSelection(assetId, isSeriesSelection);
     },
+    setAssetGeotag: (assetId, geotag) => {
+      return timeline.setAssetGeotag(assetId, geotag);
+    },
   });
   setGalleryContext(galleryContext);
 

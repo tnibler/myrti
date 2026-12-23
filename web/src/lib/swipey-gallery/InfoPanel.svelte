@@ -1,16 +1,25 @@
 <script lang="ts">
-  import type { AssetWithSpe } from '@api/myrti';
+  import type { AssetId, AssetWithSpe } from '@api/myrti';
   import { dayjs } from '@lib/dayjs';
-  import { disableGhiStreaming, getFileDetails, regenerateThumbnail } from '../../api/myrti';
+  import {
+    disableGhiStreaming,
+    getFileDetails,
+    regenerateThumbnail,
+    setAssetGeotag,
+  } from '../../api/myrti';
   import { getFileDetailsResponse } from '../../api/myrti.zod';
   import Button from '@lib/ui/Button.svelte';
   import InfoPanelMap from './InfoPanelMap.svelte';
-  import { Calendar, ImageIcon, MapPin, VideoIcon } from '@lucide/svelte';
+  import { Calendar, ImageIcon, Locate, MapPin, Trash2, VideoIcon } from '@lucide/svelte';
+  import LocationPicker from '@lib/LocationPicker.svelte';
+  import { getGalleryContext } from './context';
+  import IconButton from '@lib/ui/IconButton.svelte';
 
   type Props = {
     asset: AssetWithSpe;
   };
 
+  const galleryContext = getGalleryContext();
   const { asset }: Props = $props();
   const assetMetadata = $derived.by(async () => {
     const resp = await getFileDetails(asset.repFile.fileId);
@@ -59,7 +68,27 @@
     }
     return n + ' B';
   }
+  let locationPicker: LocationPicker | null = $state(null);
+
+  async function onLocationPicked({ lat, lon }: { lat: number; lon: number }) {
+    await galleryContext.setAssetGeotag(asset.assetId, { geotagType: 'location', lat, lon });
+  }
+
+  async function onAssetPicked(assetId: AssetId) {
+    await galleryContext.setAssetGeotag(asset.assetId, { geotagType: 'link', assetId });
+  }
+  async function onRemoveGeotagClicked() {
+    await galleryContext.setAssetGeotag(asset.assetId, { geotagType: 'none' });
+  }
 </script>
+
+<LocationPicker
+  bind:this={locationPicker}
+  assetId={asset.assetId}
+  {onLocationPicked}
+  {onAssetPicked}
+  initialLocation={asset.geotag?.lonLat}
+/>
 
 <div class="overflow-y-scroll p-2 h-full flex flex-col gap-2">
   <div class="flex">
@@ -114,6 +143,25 @@
 
   {#if asset.geotag && asset.geotag.lonLat}
     <InfoPanelMap lonLat={asset.geotag.lonLat} />
+    <IconButton text="Remove geotag" onclick={() => onRemoveGeotagClicked()}>
+      <Trash2 size={16} />
+    </IconButton>
+  {/if}
+  {#if asset.geotag && asset.geotag.geotagSourceId}
+    <div class="flex flex-row justify-between items-center">
+      <img
+        src="/api/files/{asset.geotag.geotagSourceId}/thumbnail/small/avif"
+        class="w-24 border-1 border-blue-200 rounded-xl"
+      />
+      Geotag from {asset.geotag.geotagSourceId}
+    </div>
+  {:else}
+    <Button
+      text={asset.geotag ? 'Change location' : 'Set location'}
+      onclick={() => {
+        locationPicker?.open();
+      }}
+    />
   {/if}
 
   {#await assetMetadata then metadata}

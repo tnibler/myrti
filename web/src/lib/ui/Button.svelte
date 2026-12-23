@@ -6,8 +6,9 @@
     onclick: MouseEventHandler<HTMLButtonElement> | undefined;
     primary?: boolean | undefined;
     class?: string | undefined;
+    disabled?: boolean | undefined;
   };
-  const { text, onclick, primary = undefined, ...otherProps }: Props = $props();
+  const { text, onclick, primary, disabled, ...otherProps }: Props = $props();
 </script>
 
 <button
@@ -15,6 +16,7 @@
     ? 'bg-purple-300 hover:shadow-md'
     : 'bg-transparent hover:bg-gray-200'} {otherProps['class']}"
   {onclick}
+  {disabled}
 >
   {text}
 </button>

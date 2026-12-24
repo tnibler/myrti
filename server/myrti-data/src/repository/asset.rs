@@ -189,9 +189,12 @@ pub fn get_asset(conn: &mut DbConn, id: AssetId) -> Result<Asset> {
     })
 }
 
-pub fn get_asset_full(conn: &mut DbConn, id: AssetId) -> Result<(Asset, AssetInTimelineExtra)> {
+pub fn get_asset_full(
+    conn: &mut DbConn,
+    ids: &[AssetId],
+) -> Result<Vec<(Asset, AssetInTimelineExtra)>> {
     use schema::{Asset, AssetFile};
-    let (db_asset, db_file, db_image, image_reprs_json, db_video, geotag_cols, geocode_fields): (
+    let rows: Vec<(
         DbAsset,
         DbAssetFile,
         Option<DbImageFile>,
@@ -199,8 +202,8 @@ pub fn get_asset_full(conn: &mut DbConn, id: AssetId) -> Result<(Asset, AssetInT
         Option<DbVideoFile>,
         GeotagFields,
         GeocodeFields,
-    ) = Asset::table
-        .find(id)
+    )> = Asset::table
+        .filter(Asset::asset_id.eq_any(ids))
         .inner_join(AssetFile::table.on(AssetFile::file_id.eq(Asset::rep_file_id)))
         .left_join(schema::ImageFile::table.on(AssetFile::file_id.eq(schema::ImageFile::file_id)))
         .left_join(
@@ -219,44 +222,59 @@ pub fn get_asset_full(conn: &mut DbConn, id: AssetId) -> Result<(Asset, AssetInT
             select_geotag_fields(),
             select_geocode_fields(),
         ))
-        .first(conn)?;
-    let geotag = assemble_geotag(geotag_cols)?;
-    match (db_image, image_reprs_json, db_video) {
-        (Some(db_image), image_reprs_json, None) => {
-            let extra = AssetInTimelineExtra::Image {
-                representations: image_reprs_json.unwrap_or("[]".to_owned()),
-            };
-            Ok((
-                model::Asset {
-                    base: db_asset.try_into()?,
-                    sp: AssetSpe::Image(Image {
-                        file_id: FileId(db_file.file_id),
-                        image_format_name: db_image.image_format_name,
-                    }),
-                    rep_file: db_file.try_into()?,
-                    geotag,
-                    geocode: assemble_geocode(geocode_fields),
-                },
-                extra,
-            ))
-        }
-        (None, None, Some(db_video)) => {
-            let extra = AssetInTimelineExtra::Video {};
-            Ok((
-                model::Asset {
-                    base: db_asset.try_into()?,
-                    rep_file: db_file.try_into()?,
-                    sp: AssetSpe::Video(db_video.try_into()?),
-                    geotag,
-                    geocode: assemble_geocode(geocode_fields),
-                },
-                extra,
-            ))
-        }
-        other => {
-            panic!("invalid combination of Asset tables/columns: {other:?}");
-        }
-    }
+        .load(conn)?;
+
+    rows.into_iter()
+        .map(
+            |(
+                db_asset,
+                db_file,
+                db_image,
+                image_reprs_json,
+                db_video,
+                geotag_cols,
+                geocode_fields,
+            )| {
+                let geotag = assemble_geotag(geotag_cols)?;
+                match (db_image, image_reprs_json, db_video) {
+                    (Some(db_image), image_reprs_json, None) => {
+                        let extra = AssetInTimelineExtra::Image {
+                            representations: image_reprs_json.unwrap_or("[]".to_owned()),
+                        };
+                        Ok((
+                            model::Asset {
+                                base: db_asset.try_into()?,
+                                sp: AssetSpe::Image(Image {
+                                    file_id: FileId(db_file.file_id),
+                                    image_format_name: db_image.image_format_name,
+                                }),
+                                rep_file: db_file.try_into()?,
+                                geotag,
+                                geocode: assemble_geocode(geocode_fields),
+                            },
+                            extra,
+                        ))
+                    }
+                    (None, None, Some(db_video)) => {
+                        let extra = AssetInTimelineExtra::Video {};
+                        Ok((
+                            model::Asset {
+                                base: db_asset.try_into()?,
+                                rep_file: db_file.try_into()?,
+                                sp: AssetSpe::Video(db_video.try_into()?),
+                                geotag,
+                                geocode: assemble_geocode(geocode_fields),
+                            },
+                            extra,
+                        ))
+                    }
+                    other => {
+                        panic!("invalid combination of Asset tables/columns: {other:?}");
+                    }
+                }
+            },
+        )
+        .try_collect()
 }
 
 pub fn get_asset_file(conn: &mut DbConn, id: FileId) -> Result<model::AssetFile> {

@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -166,6 +168,7 @@ pub struct SetAssetGeotagResponse {
         (status = 200, body=SetAssetGeotagResponse)
     ),
 )]
+#[tracing::instrument(skip(app_state))]
 async fn set_asset_geotag(
     State(app_state): State<SharedState>,
     Json(req): Json<SetAssetGeotagRequest>,
@@ -216,13 +219,16 @@ async fn set_asset_geotag(
                 .try_send(SchedulerMessage::AssetGeotagChanged);
         }
     }
+    let limit_asset_ids = asset_ids.clone();
+    let changed_asset_ids: HashSet<model::AssetId> = conn
+        .interact_sync(move |conn| repository::asset::steal_missing_geotags(conn, &limit_asset_ids))
+        .await??
+        .into_iter()
+        .chain(asset_ids)
+        .collect();
+    let changed_asset_ids = changed_asset_ids.into_iter().collect_vec();
     let assets: Vec<(_, _)> = conn
-        .interact_sync(move |conn| {
-            asset_ids
-                .into_iter()
-                .map(|id| repository::asset::get_asset_full(conn, id))
-                .try_collect()
-        })
+        .interact_sync(move |conn| repository::asset::get_asset_full(conn, &changed_asset_ids))
         .await?
         .wrap_err("error querying Assets")?;
     let resp = SetAssetGeotagResponse {

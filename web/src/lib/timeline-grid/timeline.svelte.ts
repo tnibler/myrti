@@ -1301,17 +1301,20 @@ export function createTimeline(opts: TimelineOptions, dataSource: TimelineSource
       throw new TypeError('invalid geotagType');
     })();
     const response = (await Api.setAssetGeotag({ assetIds: [assetId], geotag: params })).data;
-    const newAsset = response.assets[0];
-    assetsById.set(assetId, newAsset);
+    const changedAssetIds = new Set(response.assets.map((asset) => asset.assetId));
+    const changedSeriesIds = new Set(R.pipe(response.assets, R.map((asset) => asset.seriesId), R.filter(R.isNonNullish)));
+    for (const changedAsset of response.assets) {
+      assetsById.set(changedAsset.assetId, changedAsset);
+    }
     for (const [sectionIdx, section] of sections.entries()) {
       if (section.segments !== null) {
         for (const segment of section.segments) {
           for (const item of segment.items) {
-            if (item.itemType === 'photoStack' && item.seriesId === newAsset.seriesId) {
+            if (item.itemType === 'photoStack' && changedSeriesIds.has(item.seriesId)) {
               layoutSection(sectionIdx);
               statePublic.sections = sections;
               return;
-            } else if (item.itemType === 'asset' && item.assetId === assetId) {
+            } else if (item.itemType === 'asset' && changedAssetIds.has(item.assetId)) {
               layoutSection(sectionIdx);
               statePublic.sections = sections;
               return;

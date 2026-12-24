@@ -53,7 +53,7 @@ CREATE TABLE Asset (
   , UNIQUE(rep_file_id)
   , UNIQUE(rep_file_id, asset_type)
   , FOREIGN KEY (series_id) REFERENCES AssetSeries(series_id)
-  , FOREIGN KEY (geotag_source_id) REFERENCES AssetGeotag(asset_id)
+  , FOREIGN KEY (geotag_source_id) REFERENCES AssetGeotag(asset_id) DEFERRABLE INITIALLY DEFERRED
   , CONSTRAINT valid_geotag_source CHECK (
     geotag_source_id IS NOT asset_id
     AND (geotag_link_type IN (NULL, 0, 1))

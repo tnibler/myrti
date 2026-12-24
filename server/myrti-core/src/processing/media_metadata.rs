@@ -113,6 +113,7 @@ pub async fn read_media_metadata(
             "-j", // JSON
             "-g", // group headings (File, EXIF, Maker Notes, Copmosite)
             "-n", // no print conversion to human readable
+            "-u", // include unknown tags
         ])
         .arg(path)
         .stdout(Stdio::piped())

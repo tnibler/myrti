@@ -6,6 +6,7 @@ use diesel::connection::SimpleConnection;
 use diesel::{SqliteConnection, declare_sql_function};
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 use eyre::{Context, Result, eyre};
+use tracing::Instrument;
 
 const MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations");
 const MIGRATIONS_MAP_TILES: EmbeddedMigrations = embed_migrations!("migrations-map-tiles");
@@ -138,19 +139,22 @@ impl InteractExt for Object {
         F: FnOnce(&mut SqliteConnection) -> R + Send + 'static,
         R: Send + 'static,
     {
-        self.interact(f).await.map_err(|error| match error {
-            InteractError::Panic(payload) => {
-                let message = if let Some(s) = payload.downcast_ref::<String>() {
-                    s.clone()
-                } else if let Some(s) = payload.downcast_ref::<&'static str>() {
-                    (*s).to_string()
-                } else {
-                    "Unknown panic payload".to_string()
-                };
+        self.interact(f)
+            .in_current_span()
+            .await
+            .map_err(|error| match error {
+                InteractError::Panic(payload) => {
+                    let message = if let Some(s) = payload.downcast_ref::<String>() {
+                        s.clone()
+                    } else if let Some(s) = payload.downcast_ref::<&'static str>() {
+                        (*s).to_string()
+                    } else {
+                        "Unknown panic payload".to_string()
+                    };
 
-                InteractErrorString::Panic(message)
-            }
-            InteractError::Cancelled => InteractErrorString::Cancelled,
-        })
+                    InteractErrorString::Panic(message)
+                }
+                InteractError::Cancelled => InteractErrorString::Cancelled,
+            })
     }
 }

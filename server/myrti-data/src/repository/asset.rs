@@ -1703,17 +1703,27 @@ pub fn set_asset_geotag_link(
 #[tracing::instrument(level = "debug", skip(conn))]
 pub fn delete_asset_geotag(conn: &mut DbConn, asset_ids: &[AssetId]) -> Result<()> {
     conn.immediate_transaction(|conn| {
-        delete(AssetGeotagTbl::table)
-            .filter(AssetGeotagTbl::asset_id.eq_any(asset_ids))
-            .execute(conn)
-            .wrap_err("error deleting from table AssetGeotag")?;
+        // TODO: get assets linking to this geotag and return them since they will be modified
         update(schema::Asset::table)
+            .filter(
+                schema::Asset::asset_id
+                    .eq_any(asset_ids)
+                    .or(schema::Asset::geotag_source_id.eq_any(asset_ids)),
+            )
             .set((
                 schema::Asset::geotag_link_type.eq::<Option<GeotagLinkType>>(None),
                 schema::Asset::geotag_source_id.eq::<Option<AssetId>>(None),
             ))
             .execute(conn)
             .wrap_err("error updating table Asset")?;
+        delete(AssetGeotagTbl::table)
+            .filter(AssetGeotagTbl::asset_id.eq_any(asset_ids))
+            .execute(conn)
+            .wrap_err("error deleting from table AssetGeotag")?;
+        delete(AssetGeocode::table)
+            .filter(AssetGeocode::asset_id.eq_any(asset_ids))
+            .execute(conn)
+            .wrap_err("error deleting from table AssetGeocode")?;
         Ok::<_, eyre::Report>(())
     })
     .wrap_err("error deleting asset geotag")

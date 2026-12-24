@@ -87,6 +87,7 @@ fn connection_setup(conn: &mut diesel::SqliteConnection) -> Result<(), Cow<'stat
         r#"
 PRAGMA journal_mode = wal;
 PRAGMA foreign_keys = on;
+PRAGMA foreign_key_check;
 PRAGMA busy_timeout = 30000;
     "#,
     )

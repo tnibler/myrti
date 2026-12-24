@@ -240,21 +240,19 @@ async fn index_file(
             return Ok(None);
         }
     };
-    #[allow(unused_mut)]
-    let mut file = tokio::fs::File::open(&path)
+    let file = tokio::fs::File::open(&path)
         .await
         .wrap_err("could not open asset file")?;
-    #[cfg(feature = "__private-test")]
-    let hash = {
+    let hash = if cfg!(feature = "__private-test") && std::env::var("MYRTI_TEST_REAL_DATA").is_err()
+    {
         use tokio::io::AsyncReadExt;
         tokio::io::BufReader::new(file)
             .read_u64()
             .await
             .expect("error reading 8 bytes of hash from file")
+    } else {
+        processing::hash::hash_file(std::io::BufReader::new(file.try_into_std().unwrap())).await?
     };
-    #[cfg(not(feature = "__private-test"))]
-    let hash =
-        processing::hash::hash_file(std::io::BufReader::new(file.try_into_std().unwrap())).await?;
 
     let mut conn = pool.get().await?;
     match was_file_moved(&mut conn, asset_root, path_in_asset_root, hash).await? {

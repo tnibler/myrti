@@ -339,7 +339,7 @@ where
     }
 }
 
-#[instrument(err(Debug), skip(conn), level = "debug")]
+#[instrument(err(Debug), skip(conn), level = "trace")]
 pub fn get_sections_in_geo_bbox(conn: &mut DbConn, bbox: &GeoBbox) -> Result<Vec<TimelineSection>> {
     use schema::{AssetFile, GeoIndex, TimelineItem};
 
@@ -375,7 +375,7 @@ pub fn get_sections_in_geo_bbox(conn: &mut DbConn, bbox: &GeoBbox) -> Result<Vec
     Ok(sections)
 }
 
-#[instrument(err(Debug), skip(conn), level = "debug")]
+#[instrument(err(Debug), skip(conn), level = "trace")]
 pub fn get_segments_in_geo_bbox(
     conn: &mut DbConn,
     section_idx_range: (TimelineSectionId, TimelineSectionId),
@@ -477,9 +477,8 @@ fn get_segments_in_section_impl(
         ))
         .load(conn)
         .wrap_err("error querying timeline items in section")?;
-    let query_elapsed = query_start.elapsed();
+    tracing::trace!(query_elapsed=?query_start.elapsed());
 
-    let processing_start = Instant::now();
     let segments: Vec<TimelineSegment> = rows
         .into_iter()
         .group_by(|(row,_, _, _)| row.timeline_item.segment_id)
@@ -599,8 +598,6 @@ fn get_segments_in_section_impl(
             })
         })
         .try_collect()?;
-    let processing_elapsed = processing_start.elapsed();
-    tracing::debug!(?query_elapsed, ?processing_elapsed);
     debug_assert!(
         segments.iter().all(
             |segment| segment

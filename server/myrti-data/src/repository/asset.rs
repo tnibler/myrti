@@ -1414,7 +1414,7 @@ pub fn refresh_metadata_device_info(conn: &mut DbConn, file_id: Option<FileId>) 
     Ok(())
 }
 
-#[instrument(skip(conn), level = "debug")]
+#[instrument(skip(conn), level = "trace")]
 pub fn get_all_assets_geojson(conn: &mut DbConn) -> Result<String> {
     #[derive(Debug, Clone, QueryableByName)]
     #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
@@ -1521,7 +1521,6 @@ pub fn get_video_mp4_rotation_metadata(conn: &mut DbConn, file_id: FileId) -> Re
     Ok(rotation.map(|r| r.rotation))
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 pub fn get_assets_bounding_box(conn: &mut DbConn) -> Result<Option<GeoBbox>> {
     use diesel::dsl::{max, min};
     use schema::{Asset, AssetGeotag};

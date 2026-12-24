@@ -100,14 +100,14 @@
               type: 'geojson',
               data: '/api/map/assetPoints',
               cluster: true,
-              clusterRadius: 30,
-              clusterMaxZoom: 20, // Max zoom to cluster points on
+              clusterRadius: 25,
+              clusterMaxZoom: 20,
             },
           },
         },
 
-        center: [0, 0], // starting position [lng, lat]
-        zoom: 1, // starting zoom
+        center: [0, 0],
+        zoom: 8,
       }),
     )
       .addControl(new maplibregl.ScaleControl())

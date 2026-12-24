@@ -26,11 +26,12 @@
     flake-utils.lib.eachDefaultSystem (system: let
       vipsOverlay = final: prev: {
         vips = prev.vips.overrideAttrs (old: {
+          version = "8.19.1";
           src = prev.fetchFromGitHub {
             owner = "libvips";
             repo = "libvips";
-            rev = "e01a4797cabe77d457fdfa7d776b7a7e7ca6d6a7";
-            hash = "sha256-RpbNiuEicnRTxdB6o63CGdiq2Y3+/QEimtnnOn6EoT0=";
+            rev = "743379155b25090c29bef14c9615979a223161bc";
+            hash = "sha256-UJmatIlBeN8zk3KFDsYVfD9KHqyK5A04mbhLik1v3sI=";
           };
         });
       };

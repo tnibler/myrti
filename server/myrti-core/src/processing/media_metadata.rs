@@ -130,11 +130,18 @@ pub async fn read_media_metadata(
     }
 
     let raw_json = output.stdout;
-    let parsed: exiftool::Output = serde_json::from_slice::<Vec<exiftool::Output>>(&raw_json)
-        .wrap_err("failed to parse exiftool output")?
-        .pop() // json is an array with a single element
-        .ok_or(eyre!("failed to parse exiftool output"))?;
-    Ok((raw_json, parsed))
+    let json = serde_json::from_slice::<Vec<exiftool::Output>>(&raw_json)
+        .wrap_err("failed to parse exiftool output")
+        .and_then(|mut parsed| parsed.pop().ok_or(eyre!("JSON output is empty"))); // json is an array with a single element
+    match json {
+        Ok(parsed) => Ok((raw_json, parsed)),
+        Err(err) => {
+            let stderr = String::from_utf8_lossy_owned(output.stderr);
+            let stdout = String::from_utf8_lossy_owned(raw_json);
+            tracing::error!(stderr, stdout, "failed to parse exiftool output");
+            Err(err)
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

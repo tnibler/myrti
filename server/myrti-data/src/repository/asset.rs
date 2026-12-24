@@ -4,7 +4,9 @@ use camino::Utf8Path as Path;
 use chrono::Utc;
 use diesel::connection::SimpleConnection;
 use diesel::dsl::{delete, json, update};
+use diesel::query_builder::QueryBuilder;
 use diesel::sql_types::{BigInt, Integer, Json, Nullable, Text};
+use diesel::sqlite::SqliteQueryBuilder;
 use diesel::{insert_into, prelude::*};
 use eyre::{Context, Result, eyre};
 use itertools::Itertools;
@@ -123,6 +125,8 @@ pub(super) fn join_geocode_results() -> _ {
 #[declare_sql_function]
 extern "SQL" {
     fn coalesce(a: Nullable<BigInt>, b: BigInt) -> BigInt;
+    #[sql_name = "COALESCE"]
+    fn coalesce_int(a: Nullable<Integer>, b: Integer) -> Integer;
 }
 
 #[diesel::dsl::auto_type]
@@ -1526,8 +1530,14 @@ pub fn get_asset_webmercator_tiles(conn: &mut DbConn, zoom: u8) -> Result<Vec<(u
         .wrap_err("invalid tile coordinate result")
 }
 
-#[tracing::instrument(skip_all, level = "debug")]
-pub fn steal_missing_geotags(conn: &mut DbConn) -> Result<()> {
+/// Add geotags to assets missing one by linking to assets likely taken at the same place and time.
+/// Supply a non-empty list of AssetIds to consider only these (as both potential link sources and destinations).
+/// Returns ids of all modified Assets
+#[tracing::instrument(level = "debug", skip(conn))]
+pub fn steal_missing_geotags(
+    conn: &mut DbConn,
+    changed_assets: &[AssetId],
+) -> Result<Vec<AssetId>> {
     #[derive(Debug, Copy, Clone, QueryableByName)]
     #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
     #[allow(dead_code)]
@@ -1537,19 +1547,66 @@ pub fn steal_missing_geotags(conn: &mut DbConn) -> Result<()> {
         #[diesel(sql_type = diesel::sql_types::BigInt)]
         pub geotag_source_id: i64,
     }
+    // prepare view containing Assets to work on
     conn.immediate_transaction(|conn| {
-        // let changed: Vec<Row> = conn.immediate_transaction(|conn| {
-        conn.batch_execute(include_str!("steal_geotags.sql"))
-        // diesel::sql_query(include_str!("steal_geotags.sql"))
-        //     .get_results(conn)
-        //     .wrap_err("error running steal_missing_geotags query")
-    })?;
-    // tracing::info!(
-    //     ?changed,
-    //     "Adopted {} geotags from matching assets",
-    //     changed.len()
-    // );
-    Ok(())
+        if changed_assets.is_empty() {
+            conn.batch_execute(
+                r#"
+                CREATE TEMP VIEW IncludeAllAssets(all_assets) AS VALUES (1);
+                CREATE TEMP TABLE WorkingAssets(asset_id INTEGER PRIMARY KEY NOT NULL) STRICT;
+            "#,
+            )
+            .wrap_err("error creating view")?;
+        } else {
+            conn.batch_execute(
+                r#"
+                CREATE TEMP VIEW IncludeAllAssets(all_assets) AS VALUES (0);
+                CREATE TEMP TABLE WorkingAssets(asset_id INTEGER PRIMARY KEY NOT NULL) STRICT;
+            "#,
+            )
+            .wrap_err("error creating view")?;
+            let mut qb = SqliteQueryBuilder::new();
+            qb.push_sql(
+                r#"
+                INSERT INTO WorkingAssets(asset_id) VALUES
+             "#,
+            );
+            for _ in 0..changed_assets.len() - 1 {
+                qb.push_sql("(");
+                qb.push_bind_param();
+                qb.push_sql("), ");
+            }
+            qb.push_sql("(");
+            qb.push_bind_param();
+            qb.push_sql(");");
+            let mut query = diesel::sql_query(qb.finish()).into_boxed();
+            for id in changed_assets {
+                query = query.bind::<BigInt, _>(id);
+            }
+            query
+                .execute(conn)
+                .wrap_err("error inserting into temp table")?;
+        };
+
+        let changed: Vec<Row> = diesel::sql_query(include_str!("steal_geotags.sql"))
+            .get_results(conn)
+            .wrap_err("error running steal_missing_geotags query")?;
+        tracing::trace!(?changed,);
+        tracing::info!("Linked geotags for {} assets", changed.len());
+        conn.batch_execute(
+            r#"
+            DROP TABLE WorkingAssets;
+            DROP VIEW IncludeAllAssets;
+        "#,
+        )
+        .wrap_err("error dropping temp tables")?;
+        Ok::<_, eyre::Report>(
+            changed
+                .into_iter()
+                .map(|row| AssetId(row.asset_id))
+                .collect(),
+        )
+    })
 }
 
 #[tracing::instrument(level = "debug", skip(conn))]

@@ -375,7 +375,7 @@ async fn index_asset_root(
                         if let Err(err) = (async || {
                             let conn = pool.get().await?;
                             interact!(conn, |conn| {
-                                repository::asset::steal_missing_geotags(conn)
+                                repository::asset::steal_missing_geotags(conn, Default::default())
                                     .wrap_err("error adopting missing geotags")?;
                                 repository::asset::merge_image_assets(conn)
                                     .wrap_err("error trying to merge assets")?;

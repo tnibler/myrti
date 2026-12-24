@@ -445,3 +445,6 @@ CREATE INDEX index_timelinegroupitem_series ON TimelineGroupItem(series_id);
 CREATE INDEX index_imagerepresentation_file_id ON ImageRepresentation(file_id);
 CREATE INDEX index_videorepresentation_file_id ON VideoRepresentation(file_id);
 CREATE INDEX index_dashcache_file_id_name ON DashSegmentCache(file_id, file_name);
+
+CREATE INDEX index_asset_geotag_id ON Asset(COALESCE(geotag_source_id, asset_id));
+CREATE INDEX index_asset_geotag_source_id ON Asset(geotag_source_id);

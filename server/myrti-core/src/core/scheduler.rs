@@ -661,7 +661,7 @@ impl Scheduler {
         conn.interact_sync(|conn| {
             repository::asset::refresh_metadata_device_info(conn, Default::default())
                 .wrap_err("error updating Asset device metadata")?;
-            repository::asset::steal_missing_geotags(conn)
+            repository::asset::steal_missing_geotags(conn, Default::default())
                 .wrap_err("error adopting missing geotags")?;
             repository::asset::merge_image_assets(conn).wrap_err("error trying to merge assets")?;
             repository::asset::detect_image_sequences(conn)

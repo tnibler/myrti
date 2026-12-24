@@ -2,7 +2,7 @@ use camino::{Utf8Path as Path, Utf8PathBuf as PathBuf};
 use chrono::{DateTime, Local, Utc};
 use eyre::{Context, Result, eyre};
 
-use myrti_data::db::{DbPool, PooledDbConn};
+use myrti_data::db::{DbPool, InteractExt, PooledDbConn};
 use myrti_data::model::*;
 use myrti_data::repository::duplicate_asset::NewDuplicateFile;
 use myrti_data::{interact, repository};
@@ -31,19 +31,53 @@ pub async fn try_index_file(
     })?;
     let path_in_asset_root2 = path_in_asset_root.to_owned();
     let asset_root_id = asset_root.id;
-    let conn = pool.get().await?;
-    let existing = interact!(conn, move |conn| {
-        repository::asset::asset_or_duplicate_with_path_exists(
-            conn,
-            asset_root_id,
-            &path_in_asset_root2,
-        )
-    })
-    .await??;
-    if existing {
-        return Ok(None);
+    let rerun_exiftool = false;
+    if rerun_exiftool {
+        let conn = pool.get().await?;
+        let existing_result = conn
+            .interact_sync(move |conn| {
+                repository::asset::get_asset_or_duplicate_with_path(
+                    conn,
+                    asset_root_id,
+                    &path_in_asset_root2,
+                )
+            })
+            .await??;
+        drop(conn);
+        if let Some(existing) = existing_result {
+            let file = match existing {
+                repository::asset::ExistingFileResult::FileExists(asset_file) => asset_file,
+                repository::asset::ExistingFileResult::DuplicateExists {
+                    duplicate_id: _,
+                    original_file,
+                } => original_file,
+            };
+            tracing::trace!(file_id=%file.id, path=%file.file_path(), "rerun exiftool");
+            let (exiftool_json, _) = read_media_metadata(path, bin_paths.exiftool_path())
+                .await
+                .wrap_err("could not read file metadata")?;
+            let conn = pool.get().await?;
+            conn.interact_sync(move |conn| {
+                repository::asset::set_exiftool_output(conn, file.id, &exiftool_json)
+            })
+            .await??;
+            return Ok(None);
+        }
+    } else {
+        let conn = pool.get().await?;
+        let existing = conn
+            .interact_sync(move |conn| {
+                repository::asset::asset_or_duplicate_with_path_exists(
+                    conn,
+                    asset_root_id,
+                    &path_in_asset_root2,
+                )
+            })
+            .await??;
+        if existing {
+            return Ok(None);
+        }
     }
-    drop(conn);
     index_file(path, path_in_asset_root, asset_root, pool, bin_paths).await
 }
 

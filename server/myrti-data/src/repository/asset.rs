@@ -400,6 +400,67 @@ pub fn asset_or_duplicate_with_path_exists(
     Ok(!r.is_empty())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExistingFileResult {
+    FileExists(AssetFile),
+    DuplicateExists {
+        duplicate_id: DuplicateFileId,
+        original_file: AssetFile,
+    },
+}
+
+#[tracing::instrument(skip(conn), level = "trace")]
+pub fn get_asset_or_duplicate_with_path(
+    conn: &mut DbConn,
+    asset_root_dir_id: AssetRootDirId,
+    path: &Path,
+) -> Result<Option<ExistingFileResult>> {
+    use schema::AssetFile;
+    use schema::DuplicateFile;
+    let directory = path.parent().map(|p| p.to_string()).unwrap_or_default();
+    let filename = path
+        .file_name()
+        .ok_or(eyre!("path must have a file component"))?
+        .to_string();
+    conn.transaction(|conn| {
+        let existing_file = AssetFile::table
+            .filter(
+                AssetFile::root_dir_id
+                    .eq(asset_root_dir_id.0)
+                    .and(AssetFile::directory.eq(&directory))
+                    .and(AssetFile::filename.eq(&filename)),
+            )
+            .select(DbAssetFile::as_select())
+            .get_result(conn)
+            .optional()
+            .wrap_err("error querying table AssetFile")?;
+        if let Some(existing_file) = existing_file {
+            return Ok(Some(ExistingFileResult::FileExists(
+                existing_file.try_into()?,
+            )));
+        }
+        let existing_duplicate: Option<(i64, DbAssetFile)> = DuplicateFile::table
+            .inner_join(AssetFile::table)
+            .filter(
+                DuplicateFile::root_dir_id
+                    .eq(asset_root_dir_id.0)
+                    .and(DuplicateFile::file_path.eq(path.as_str())),
+            )
+            .select((DuplicateFile::dup_file_id, DbAssetFile::as_select()))
+            .get_result(conn)
+            .optional()
+            .wrap_err("error querying table DuplicateFile")?;
+        if let Some((duplicate_id, original_file)) = existing_duplicate {
+            Ok(Some(ExistingFileResult::DuplicateExists {
+                duplicate_id: DuplicateFileId(duplicate_id),
+                original_file: original_file.try_into()?,
+            }))
+        } else {
+            Ok(None)
+        }
+    })
+}
+
 pub fn get_assets(conn: &mut DbConn) -> Result<Vec<Asset>> {
     use schema::{Asset, AssetFile, ImageFile, VideoFile};
     let images = Asset::table
@@ -1035,6 +1096,22 @@ pub fn set_assets_hidden(conn: &mut DbConn, set_hidden: bool, asset_ids: &[Asset
         .execute(conn)
         .wrap_err("error updating column Asset.is_hidden")?;
     Ok(())
+}
+
+#[tracing::instrument(level = "trace", skip(conn))]
+pub fn set_exiftool_output(conn: &mut DbConn, file_id: FileId, exiftool_json: &[u8]) -> Result<()> {
+    conn.transaction(|conn| {
+        let n_affected = update(schema::AssetFile::table)
+            .filter(schema::AssetFile::file_id.eq(file_id))
+            .set(schema::AssetFile::exiftool_output.eq(exiftool_json))
+            .execute(conn)
+            .wrap_err("error updating column AssetFile.exiftool_output")?;
+        if n_affected == 1 {
+            Ok(())
+        } else {
+            Err(eyre!("update query affects {n_affected} rows, must be 1"))
+        }
+    })
 }
 
 /// Sets rotation for all files belonging to the same Asset

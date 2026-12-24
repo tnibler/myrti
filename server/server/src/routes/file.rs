@@ -251,7 +251,7 @@ async fn disable_ghi_streaming(
         ("id" = String, Path, description = "FileId"),
     )
 )]
-#[tracing::instrument(fields(request = true), skip(app_state))]
+#[tracing::instrument(level = "trace", fields(request = true), skip(app_state))]
 async fn get_original_file(
     Path(file_id): Path<FileId>,
     Query(query): Query<HashMap<String, String>>,
@@ -312,7 +312,7 @@ async fn get_original_file(
         ("reprId" = String, Path, description = "ImageRepresentationId"),
     )
 )]
-#[tracing::instrument(fields(request = true), skip(app_state))]
+#[tracing::instrument(level = "trace", fields(request = true), skip(app_state))]
 async fn get_image_asset_representation(
     Path((file_id, repr_id)): Path<(FileId, ImageRepresentationId)>,
     Query(query): Query<HashMap<String, String>>,
@@ -393,6 +393,7 @@ pub struct SetAssetRotationResponse {
     request_body=SetAssetRotationRequest,
     responses((status=200, body = SetAssetRotationResponse))
 )]
+#[tracing::instrument(level = "debug", skip(app_state))]
 async fn set_asset_transform_correction(
     State(app_state): State<SharedState>,
     Path(file_id): Path<FileId>,

@@ -125,11 +125,11 @@
           };
           doCheck = false;
         });
-    myrti = pkgs.writeShellScriptBin "myrti" ''
-      export PATH="${pkgs.lib.makeBinPath [ pkgs.ffmpeg pkgs.exiftool ]}:$PATH"
-      export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath [ pkgs.glib pkgs.vips ]}"
-      exec ${myrti-unwrapped}/bin/server --serve-static ${myrtiWeb} "$@"
-    '';
+      myrti = pkgs.writeShellScriptBin "myrti" ''
+        export PATH="${pkgs.lib.makeBinPath [pkgs.ffmpeg pkgs.exiftool]}:$PATH"
+        export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath [pkgs.glib pkgs.vips]}"
+        exec ${myrti-unwrapped}/bin/server --serve-static ${myrtiWeb} "$@"
+      '';
     in {
       checks = {
         # Build the crates as part of `nix flake check` for convenience
@@ -171,31 +171,32 @@
         };
       };
 
-      devShells.default = craneLib.devShell {
-        # Inherit inputs from checks.
-        checks = self.checks.${system};
+      devShells.default = let
+      in
+        craneLib.devShell {
+          # Inherit inputs from checks.
+          checks = self.checks.${system};
 
-        inputsFrom = [myrti-unwrapped];
+          inputsFrom = [myrti-unwrapped];
 
-        # Extra inputs can be added here; cargo and rustc are provided by default.
-        packages = with pkgs; [
-          pnpm
-          cargo-hakari
-          rust-analyzer
-          nodejs
-          svelte-language-server
-          typescript-language-server
-          vscode-langservers-extracted
-          prettier
-          diesel-cli
-          sqlite
-          shellcheck
-          litecli
-        ];
+          # Extra inputs can be added here; cargo and rustc are provided by default.
+          packages = with pkgs; [
+            pnpm
+            cargo-hakari
+            rust-analyzer
+            nodejs
+            svelte-language-server
+            typescript-language-server
+            vscode-langservers-extracted
+            prettier
+            diesel-cli
+            sqlite
+            shellcheck
+          ];
 
-        hardeningDisable = ["fortify"];
-        LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [pkgs.glib pkgs.vips pkgs.stdenv.cc.cc.lib];
-        LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
-      };
+          hardeningDisable = ["fortify"];
+          LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [pkgs.glib pkgs.vips pkgs.stdenv.cc.cc.lib];
+          LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
+        };
     });
 }

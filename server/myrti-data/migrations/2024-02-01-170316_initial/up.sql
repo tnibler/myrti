@@ -91,6 +91,7 @@ CREATE TABLE AssetFile (
     CONSTRAINT enum_mirror_correction CHECK(mirror_correction IN (0, 1, 2, 3))
   , thumb_hash TEXT
   , exiftool_output BLOB NOT NULL
+    CONSTRAINT valid_exiftool_json CHECK (json_valid(exiftool_output) != 0)
 
   , file_path TEXT GENERATED ALWAYS AS (CASE WHEN directory = '' THEN filename ELSE CONCAT(directory, '/', filename) END) VIRTUAL
   , file_ext TEXT GENERATED ALWAYS AS (json_extract(exiftool_output, '$[0].File.FileTypeExtension')) VIRTUAL

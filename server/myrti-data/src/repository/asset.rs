@@ -1197,6 +1197,125 @@ pub fn set_asset_original_streamable_done(
 }
 
 #[instrument(skip(conn), level = "debug")]
+pub fn refresh_metadata_device_info(conn: &mut DbConn, file_id: Option<FileId>) -> Result<()> {
+    diesel::sql_query(
+        r#"
+        WITH Alias(canonical, alias) AS (
+          VALUES ('LG Electronics', 'lge')
+          , ('SONY', 'sony')
+        )
+        , Tags AS (
+          SELECT
+            file_id
+            , asset_id
+            , directory
+            , COALESCE(
+              json_extract(exiftool_output, '$[0].EXIF.Make')
+              , json_extract(exiftool_output, '$[0].QuickTime.Make')
+              , json_extract(exiftool_output, '$[0].QuickTime.AndroidMake')
+              , json_extract(exiftool_output, '$[0].XML.DeviceManufacturer')
+              , CASE
+                  WHEN json_extract(exiftool_output, '$[0].MakerNotes.SamsungModel') IS NOT NULL
+                    OR json_extract(exiftool_output, '$[0].QuickTime.Author') LIKE 'Samsung %'
+                    OR json_extract(exiftool_output, '$[0].EXIF.Model') LIKE 'Samsung %'
+                  THEN 'samsung'
+                  WHEN json_extract(exiftool_output, '$[0].QuickTime.Author') LIKE 'LG-%'
+                  THEN 'LG Electronics'
+                  WHEN json_extract(exiftool_output, '$[0].MakerNotes.SonyModelID') IS NOT NULL
+                  THEN 'SONY'
+                  WHEN json_extract(exiftool_output, '$[0].QuickTime.GoPro_LINF') IS NOT NULL
+                    OR json_extract(exiftool_output, '$[0].QuickTime.GoPro_CINF') IS NOT NULL
+                  THEN 'GoPro'
+                END
+            ) AS device_make
+            , COALESCE(
+              json_extract(exiftool_output, '$[0].EXIF.Model')
+              , json_extract(exiftool_output, '$[0].QuickTime.Model')
+              , json_extract(exiftool_output, '$[0].QuickTime.AndroidModel')
+              , json_extract(exiftool_output, '$[0].MakerNotes.SamsungModel')
+              , json_extract(exiftool_output, '$[0].XML.DeviceModelName')
+              , CASE
+                  WHEN json_extract(exiftool_output, '$[0].QuickTime.Author') LIKE 'Samsung %'
+                  THEN substr(json_extract(exiftool_output, '$[0].QuickTime.Author'), 9)
+                  WHEN json_extract(exiftool_output, '$[0].EXIF.Model') LIKE 'Samsung %'
+                  THEN substr(json_extract(exiftool_output, '$[0].EXIF.Model'), 9)
+                  WHEN json_extract(exiftool_output, '$[0].QuickTime.Author') LIKE 'LG-%'
+                  THEN json_extract(exiftool_output, '$[0].QuickTime.Author')
+                  WHEN json_extract(exiftool_output, '$[0].MakerNotes.SonyModelID') IS NOT NULL
+                  THEN json_extract(exiftool_output, '$[0].MakerNotes.SonyModelID')
+              END
+            ) AS device_model
+            , COALESCE(
+              json_extract(exiftool_output, '$[0].EXIF.SerialNumber')
+              , json_extract(exiftool_output, '$[0].MakerNotes.InternalSerialNumber')
+              , json_extract(exiftool_output, '$[0].QuickTime.CameraSerialNumber')
+              , json_extract(exiftool_output, '$[0].QuickTime.SerialNumberHash')
+              , json_extract(exiftool_output, '$[0].XML.DeviceSerialNo') -- Sony sometimes
+              , json_extract(exiftool_output, '$[0].APP6.CameraSerialNumber') -- GoPro
+            ) AS device_ident
+            , json_extract(exiftool_output, '$[0].EXIF.LensMake') AS lens_make
+            , COALESCE(
+              json_extract(exiftool_output, '$[0].EXIF.LensModel')
+              , json_extract(exiftool_output, '$[0].MakerNotes.LensModel')
+              , json_extract(exiftool_output, '$[0].MakerNotes.LensModel3')
+              , json_extract(exiftool_output, '$[0].MakerNotes.LensModel2')
+              , json_extract(exiftool_output, '$[0].MakerNotes.LensType') -- Panasonic only?
+            ) AS lens_model
+            , COALESCE(
+              json_extract(exiftool_output, '$[0].EXIF.LensSerialNumber')
+              , json_extract(exiftool_output, '$[0].QuickTime.LensSerialNumber')
+            ) AS lens_ident
+          FROM AssetFile
+          WHERE COALESCE(?, AssetFile.file_id) = AssetFile.file_id
+        )
+        , BadNumbers(v) AS (
+            VALUES (0xffffffff), (0xffff), (0xff), (1), (0)
+        )
+        INSERT OR REPLACE INTO AssetFileDevice(
+        file_id
+        , asset_id
+        , directory
+        , device_make
+        , device_model
+        , device_ident
+        , lens_make
+        , lens_model
+        , lens_ident
+        )
+        SELECT Tags.file_id
+        , Tags.asset_id
+        , Tags.directory
+        , COALESCE(Alias.canonical, Tags.device_make)
+        , rtrim(Tags.device_model, ' ,/.')
+        , CASE
+            WHEN CAST(CAST(Tags.device_ident AS INTEGER) AS TEXT) = Tags.device_ident THEN
+              CASE
+                WHEN CAST(Tags.device_ident AS INTEGER) IN (SELECT v FROM BadNumbers) THEN NULL
+                ELSE Tags.device_ident
+              END
+            WHEN typeof(Tags.device_ident) IS 'text' THEN
+                CASE
+                  WHEN lower(Tags.device_ident) IN (SELECT CAST(v AS TEXT) FROM BadNumbers)
+                    OR lower(Tags.device_ident) IN (SELECT printf('%x', v) FROM BadNumbers)
+                  THEN NULL
+                  ELSE lower(Tags.device_ident)
+                END
+            ELSE NULL
+          END
+        , Tags.lens_make
+        , Tags.lens_model
+        , Tags.lens_ident
+        FROM Tags LEFT OUTER JOIN Alias
+        ON Alias.alias = lower(Tags.device_make);
+    "#,
+    )
+    .bind::<Nullable<BigInt>, _>(file_id)
+    .execute(conn)
+    .wrap_err("error updating table AssetFileDevice")?;
+    Ok(())
+}
+
+#[instrument(skip(conn), level = "debug")]
 pub fn get_all_assets_geojson(conn: &mut DbConn) -> Result<String> {
     #[derive(Debug, Clone, QueryableByName)]
     #[diesel(check_for_backend(diesel::sqlite::Sqlite))]

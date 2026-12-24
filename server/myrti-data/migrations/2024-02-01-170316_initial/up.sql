@@ -207,6 +207,27 @@ CREATE TABLE AssetGeotag (
   )
 ) STRICT;
 
+-- Extracted metadata used to identify files from the same camera, not necessarily primarily for display.
+CREATE TABLE AssetFileDevice (
+ file_id INTEGER PRIMARY KEY NOT NULL
+ , asset_id INTEGER NOT NULL
+ , directory TEXT NOT NULL
+ , device_make TEXT
+ , device_model TEXT
+ , device_ident TEXT
+ , lens_make TEXT
+ , lens_model TEXT
+ , lens_ident TEXT
+ , FOREIGN KEY (file_id, asset_id, directory) REFERENCES AssetFile(file_id, asset_id, directory)
+ , CONSTRAINT nonemtpy_strings CHECK (
+     trim(device_make) != '' AND trim(device_model) != '' AND trim(device_ident) != ''
+     AND trim(lens_make) != '' AND trim(lens_model) != '' AND trim(lens_ident) != ''
+   )
+) STRICT;
+CREATE UNIQUE INDEX index_assetfile_file_asset_directory ON AssetFile(file_id, asset_id, directory);
+CREATE INDEX index_AssetFile_directory ON AssetFile(directory);
+CREATE INDEX index_AssetFileDevice_device ON AssetFileDevice(directory, device_make, device_model, device_ident);
+
 CREATE TABLE DuplicateFile (
   dup_file_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL
   , file_id INTEGER NOT NULL

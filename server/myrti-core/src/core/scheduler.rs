@@ -659,6 +659,8 @@ impl Scheduler {
             self.map_tile_downloader.start_download_tiles_task();
         }
         conn.interact_sync(|conn| {
+            repository::asset::refresh_metadata_device_info(conn, Default::default())
+                .wrap_err("error updating Asset device metadata")?;
             repository::asset::steal_missing_geotags(conn)
                 .wrap_err("error adopting missing geotags")?;
             repository::asset::merge_image_assets(conn).wrap_err("error trying to merge assets")?;

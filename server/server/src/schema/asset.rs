@@ -5,7 +5,10 @@ use utoipa::ToSchema;
 use myrti_data::model::{self};
 use std::borrow::Cow;
 
-use crate::{mime_type::guess_mime_type, schema::FileId};
+use crate::{
+    mime_type::guess_mime_type,
+    schema::{AssetSeriesId, FileId},
+};
 
 use super::{AssetId, AssetRootDirId};
 
@@ -39,6 +42,7 @@ pub struct Asset {
     pub taken_date: DateTime<Utc>,
     pub geotag: Option<AssetGeotag>,
     pub location: Option<AssetLocation>,
+    pub series_id: Option<AssetSeriesId>,
 
     // #[serde(flatten)]
     pub rep_file: AssetFile,
@@ -131,6 +135,7 @@ impl From<model::Asset> for Asset {
     fn from(value: model::Asset) -> Self {
         Asset {
             asset_id: value.base.id.into(),
+            series_id: value.base.in_series.map(|series| series.series_id.into()),
             taken_date: value.base.taken_date,
             rep_file: value.rep_file.clone().into(),
             geotag: value.geotag.map(|geotag| AssetGeotag {

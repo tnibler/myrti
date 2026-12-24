@@ -86,6 +86,11 @@ export type AssetGeotagProperty = AssetGeotag | null;
  */
 export type AssetLocationProperty = AssetLocation | null;
 
+/**
+ * @nullable
+ */
+export type AssetSeriesIdProperty = AssetSeriesId | null;
+
 export interface Asset {
   assetId: AssetId;
   /** @nullable */
@@ -93,6 +98,8 @@ export interface Asset {
   /** @nullable */
   location?: AssetLocationProperty;
   repFile: AssetFile;
+  /** @nullable */
+  seriesId?: AssetSeriesIdProperty;
   takenDate: string;
 }
 

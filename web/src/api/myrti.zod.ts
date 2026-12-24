@@ -66,6 +66,7 @@ export const getAlbumDetailsResponse = zod.object({
                 thumbhash: zod.string().nullish(),
                 width: zod.number(),
               }),
+              seriesId: zod.string().nullish(),
               takenDate: zod.string().datetime({}),
             })
             .and(
@@ -200,6 +201,7 @@ export const setAssetGeotagResponse = zod.object({
           thumbhash: zod.string().nullish(),
           width: zod.number(),
         }),
+        seriesId: zod.string().nullish(),
         takenDate: zod.string().datetime({}),
       })
       .and(
@@ -269,6 +271,7 @@ export const getAssetResponse = zod.object({
     thumbhash: zod.string().nullish(),
     width: zod.number(),
   }),
+  seriesId: zod.string().nullish(),
   takenDate: zod.string().datetime({}),
 });
 
@@ -490,6 +493,7 @@ export const getSectionsInGeoBboxResponse = zod.object({
                         thumbhash: zod.string().nullish(),
                         width: zod.number(),
                       }),
+                      seriesId: zod.string().nullish(),
                       takenDate: zod.string().datetime({}),
                     })
                     .and(
@@ -561,6 +565,7 @@ export const getSectionsInGeoBboxResponse = zod.object({
                               thumbhash: zod.string().nullish(),
                               width: zod.number(),
                             }),
+                            seriesId: zod.string().nullish(),
                             takenDate: zod.string().datetime({}),
                           })
                           .and(
@@ -698,6 +703,7 @@ export const getSegmentsInGeoBboxResponse = zod.object({
                     thumbhash: zod.string().nullish(),
                     width: zod.number(),
                   }),
+                  seriesId: zod.string().nullish(),
                   takenDate: zod.string().datetime({}),
                 })
                 .and(
@@ -769,6 +775,7 @@ export const getSegmentsInGeoBboxResponse = zod.object({
                           thumbhash: zod.string().nullish(),
                           width: zod.number(),
                         }),
+                        seriesId: zod.string().nullish(),
                         takenDate: zod.string().datetime({}),
                       })
                       .and(
@@ -878,6 +885,7 @@ export const getTimelineSectionsResponse = zod.object({
                         thumbhash: zod.string().nullish(),
                         width: zod.number(),
                       }),
+                      seriesId: zod.string().nullish(),
                       takenDate: zod.string().datetime({}),
                     })
                     .and(
@@ -949,6 +957,7 @@ export const getTimelineSectionsResponse = zod.object({
                               thumbhash: zod.string().nullish(),
                               width: zod.number(),
                             }),
+                            seriesId: zod.string().nullish(),
                             takenDate: zod.string().datetime({}),
                           })
                           .and(
@@ -1077,6 +1086,7 @@ export const getTimelineSegmentsResponse = zod.object({
                     thumbhash: zod.string().nullish(),
                     width: zod.number(),
                   }),
+                  seriesId: zod.string().nullish(),
                   takenDate: zod.string().datetime({}),
                 })
                 .and(
@@ -1148,6 +1158,7 @@ export const getTimelineSegmentsResponse = zod.object({
                           thumbhash: zod.string().nullish(),
                           width: zod.number(),
                         }),
+                        seriesId: zod.string().nullish(),
                         takenDate: zod.string().datetime({}),
                       })
                       .and(

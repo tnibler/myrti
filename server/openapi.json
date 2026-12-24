@@ -1289,6 +1289,14 @@
           "repFile": {
             "$ref": "#/components/schemas/AssetFile"
           },
+          "seriesId": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssetSeriesId"
+              }
+            ],
+            "nullable": true
+          },
           "takenDate": {
             "type": "string",
             "format": "date-time"

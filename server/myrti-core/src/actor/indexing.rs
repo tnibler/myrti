@@ -295,14 +295,14 @@ async fn index_asset_root(
         .follow_links(true)
         .into_iter()
         .filter_entry(|ent| {
-            let canon = ent.path().canonicalize().expect("path must exist");
-            let relative = canon
+            let is_dir = ent.file_type().is_dir();
+            let relative = ent
+                .path()
                 .strip_prefix(&canon_root_path)
                 .expect("subdirectory must have root as prefix");
             let excluded = exclude_set.is_match(relative);
             let included = include_set.is_match(relative);
-            let is_dir = ent.file_type().is_dir();
-            tracing::trace!(?canon, ?relative, ?excluded, ?included, ?is_dir);
+            tracing::trace!(path=%ent.path().display(), ?relative, ?excluded, ?included, ?is_dir);
             !excluded || included || is_dir
         })
     {

@@ -1309,60 +1309,82 @@ pub fn refresh_metadata_device_info(conn: &mut DbConn, file_id: Option<FileId>) 
             , asset_id
             , directory
             , COALESCE(
-              json_extract(exiftool_output, '$[0].EXIF.Make')
-              , json_extract(exiftool_output, '$[0].QuickTime.Make')
-              , json_extract(exiftool_output, '$[0].QuickTime.AndroidMake')
+              json_extract(exiftool_output, '$[0].IFD0.Make')
+              , json_extract(exiftool_output, '$[0].ExifIFD.Make')
+              , json_extract(exiftool_output, '$[0].Keys.Make')
+              , json_extract(exiftool_output, '$[0].XMP-exif.Make')
+              , json_extract(exiftool_output, '$[0].Keys.AndroidMake')
               , json_extract(exiftool_output, '$[0].XML.DeviceManufacturer')
               , CASE
-                  WHEN json_extract(exiftool_output, '$[0].MakerNotes.SamsungModel') IS NOT NULL
-                    OR json_extract(exiftool_output, '$[0].QuickTime.Author') LIKE 'Samsung %'
-                    OR json_extract(exiftool_output, '$[0].EXIF.Model') LIKE 'Samsung %'
+                  WHEN json_extract(exiftool_output, '$[0].Samsung.SamsungModel') IS NOT NULL
+                    OR json_extract(exiftool_output, '$[0].UserData.Author') LIKE 'Samsung %'
+                    OR json_extract(exiftool_output, '$[0].IFD0.Model') LIKE 'Samsung %'
+                    OR json_extract(exiftool_output, '$[0].UserData.Unknown_smrd') IS 'TRUEBLUE'
+                    OR json_extract(exiftool_output, '$[0].Samsung.Unknown_saut') IS NOT NULL
                   THEN 'samsung'
-                  WHEN json_extract(exiftool_output, '$[0].QuickTime.Author') LIKE 'LG-%'
+                  WHEN json_extract(exiftool_output, '$[0].UserData.Author') LIKE 'LG-%'
+                    OR json_extract(exiftool_output, '$[0].UserData.Unknown_stvd') IS NOT NULL
+                    OR json_extract(exiftool_output, '$[0].UserData.Unknown_hfdr') IS NOT NULL
                   THEN 'LG Electronics'
-                  WHEN json_extract(exiftool_output, '$[0].MakerNotes.SonyModelID') IS NOT NULL
+                  WHEN json_extract(exiftool_output, '$[0].Sony') IS NOT NULL
                   THEN 'SONY'
-                  WHEN json_extract(exiftool_output, '$[0].QuickTime.GoPro_LINF') IS NOT NULL
-                    OR json_extract(exiftool_output, '$[0].QuickTime.GoPro_CINF') IS NOT NULL
+                  WHEN json_extract(exiftool_output, '$[0].GoPro') IS NOT NULL
                   THEN 'GoPro'
+                  WHEN json_extract(exiftool_output, '$[0].Panasonic') IS NOT NULL
+                  THEN 'Panasonic'
+                  WHEN json_extract(exiftool_output, '$[0].Canon') IS NOT NULL
+                  THEN 'Canon'
+                  WHEN json_extract(exiftool_output, '$[0].Apple') IS NOT NULL
+                  THEN 'Canon'
                 END
             ) AS device_make
             , COALESCE(
-              json_extract(exiftool_output, '$[0].EXIF.Model')
-              , json_extract(exiftool_output, '$[0].QuickTime.Model')
-              , json_extract(exiftool_output, '$[0].QuickTime.AndroidModel')
-              , json_extract(exiftool_output, '$[0].MakerNotes.SamsungModel')
+              CASE
+                WHEN json_extract(exiftool_output, '$[0].IFD0.Model') LIKE 'Samsung %'
+                THEN substr(json_extract(exiftool_output, '$[0].IFD0.Model'), 9)
+              END
+              , json_extract(exiftool_output, '$[0].IFD0.Model')
+              , json_extract(exiftool_output, '$[0].ExifIFD.Model')
+              , json_extract(exiftool_output, '$[0].Keys.Model')
+              , json_extract(exiftool_output, '$[0].XMP-exif.Model')
+              , json_extract(exiftool_output, '$[0].Keys.AndroidModel')
+              , json_extract(exiftool_output, '$[0].Samsung.SamsungModel')
+              , json_extract(exiftool_output, '$[0].Canon.CanonModelID')
               , json_extract(exiftool_output, '$[0].XML.DeviceModelName')
+              , json_extract(exiftool_output, '$[0].Sony.SonyModelID') IS NOT NULL
               , CASE
-                  WHEN json_extract(exiftool_output, '$[0].QuickTime.Author') LIKE 'Samsung %'
-                  THEN substr(json_extract(exiftool_output, '$[0].QuickTime.Author'), 9)
-                  WHEN json_extract(exiftool_output, '$[0].EXIF.Model') LIKE 'Samsung %'
-                  THEN substr(json_extract(exiftool_output, '$[0].EXIF.Model'), 9)
-                  WHEN json_extract(exiftool_output, '$[0].QuickTime.Author') LIKE 'LG-%'
-                  THEN json_extract(exiftool_output, '$[0].QuickTime.Author')
-                  WHEN json_extract(exiftool_output, '$[0].MakerNotes.SonyModelID') IS NOT NULL
-                  THEN json_extract(exiftool_output, '$[0].MakerNotes.SonyModelID')
+                  WHEN json_extract(exiftool_output, '$[0].UserData.Author') LIKE 'Samsung %'
+                  THEN substr(json_extract(exiftool_output, '$[0].UserData.Author'), 9)
+                  WHEN json_extract(exiftool_output, '$[0].UserData.Author') LIKE 'LG-%' -- usually ends in slash /
+                  THEN json_extract(exiftool_output, '$[0].UserData.Author')
               END
             ) AS device_model
             , COALESCE(
-              json_extract(exiftool_output, '$[0].EXIF.SerialNumber')
-              , json_extract(exiftool_output, '$[0].MakerNotes.InternalSerialNumber')
-              , json_extract(exiftool_output, '$[0].QuickTime.CameraSerialNumber')
-              , json_extract(exiftool_output, '$[0].QuickTime.SerialNumberHash')
-              , json_extract(exiftool_output, '$[0].XML.DeviceSerialNo') -- Sony sometimes
-              , json_extract(exiftool_output, '$[0].APP6.CameraSerialNumber') -- GoPro
+              json_extract(exiftool_output, '$[0].ExifIFD.SerialNumber')
+              , json_extract(exiftool_output, '$[0].Panasonic.InternalSerialNumber')
+              , json_extract(exiftool_output, '$[0].FujiFilm.InternalSerialNumber')
+              , json_extract(exiftool_output, '$[0].XML.DeviceSerialNo')
+              , json_extract(exiftool_output, '$[0].GoPro.CameraSerialNumber')
             ) AS device_ident
-            , json_extract(exiftool_output, '$[0].EXIF.LensMake') AS lens_make
             , COALESCE(
-              json_extract(exiftool_output, '$[0].EXIF.LensModel')
-              , json_extract(exiftool_output, '$[0].MakerNotes.LensModel')
-              , json_extract(exiftool_output, '$[0].MakerNotes.LensModel3')
-              , json_extract(exiftool_output, '$[0].MakerNotes.LensModel2')
-              , json_extract(exiftool_output, '$[0].MakerNotes.LensType') -- Panasonic only?
+                json_extract(exiftool_output, '$[0].ExifIFD.LensMake')
+                , json_extract(exiftool_output, '$[0].VideoKeys.LensMake')
+              ) AS lens_make
+            , COALESCE(
+              json_extract(exiftool_output, '$[0].ExifIFD.LensModel')
+              , json_extract(exiftool_output, '$[0].VideoKeys.LensModel')
+              , json_extract(exiftool_output, '$[0].Sony.LensType3')
+              , json_extract(exiftool_output, '$[0].Sony.LensType2')
+              , json_extract(exiftool_output, '$[0].Sony.LensType')
+              , json_extract(exiftool_output, '$[0].Sony.LensType')
+              , json_extract(exiftool_output, '$[0].Sony.LensType')
+              , json_extract(exiftool_output, '$[0].Canon.LensType')
+              , json_extract(exiftool_output, '$[0].ExifIFD.LensInfo')
             ) AS lens_model
             , COALESCE(
-              json_extract(exiftool_output, '$[0].EXIF.LensSerialNumber')
-              , json_extract(exiftool_output, '$[0].QuickTime.LensSerialNumber')
+              json_extract(exiftool_output, '$[0].ExifIFD.LensSerialNumber')
+              , json_extract(exiftool_output, '$[0].Panasonic.LensSerialNumber')
+              , json_extract(exiftool_output, '$[0].GoPro.GoPro_LINF')
             ) AS lens_ident
           FROM AssetFile
           WHERE COALESCE(?, AssetFile.file_id) = AssetFile.file_id

@@ -104,7 +104,7 @@ pub async fn read_config(path: &Path) -> Result<Config> {
     let toml_str = tokio::fs::read_to_string(path)
         .await
         .context(format!("Error reading config file {}", path))?;
-    let toml_config: TomlConfig = toml::from_str(&toml_str).context("Error parsing config file")?;
+    let toml_config: TomlConfig = toml::from_str(&toml_str)?;
     let asset_dirs: Vec<AssetDir> = toml_config
         .asset_dirs
         .into_iter()

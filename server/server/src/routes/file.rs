@@ -67,18 +67,19 @@ async fn get_file_details(
 ) -> ApiResult<Json<AssetDetailsResponse>> {
     let file_id: model::FileId = file_id.try_into()?;
     let conn = app_state.pool.get().await?;
-    let exiftool_output: Vec<u8> = interact!(conn, move |conn| {
+    let exiftool_output: String = interact!(conn, move |conn| {
         repository::asset::get_exiftool_output(conn, file_id)
     })
     .await??;
-    let json = match serde_json::from_slice(&exiftool_output)
+    let json = match serde_json::from_str(&exiftool_output)
         .wrap_err("failed to parse JSON exiftool_output")?
     {
-        // raw exiftool output in db is an array with a single element [{/*...*/}],
-        // so remove that wrapping array
-        serde_json::Value::Array(mut inner) if inner.len() == 1 => {
-            Ok(inner.pop().expect("length was checked to be 1"))
-        }
+        // raw exiftool output in db is an array with -g0 output, -g1 output,
+        // return just the first one
+        serde_json::Value::Array( inner) if inner.len() == 2 => Ok(inner
+            .into_iter()
+            .next()
+            .expect("length was checked to be 2")),
 
         other => Err(eyre!("unexpected in JSON exiftool output: {:?}", other)),
     }?;

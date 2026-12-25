@@ -109,7 +109,8 @@ pub struct CreateAssetBase {
     /// Seahash of the file, if already computed
     pub hash: Option<u64>,
     /// JSON output of exiftool
-    pub exiftool_output: Vec<u8>,
+    pub exiftool_output_g0: String,
+    pub exiftool_output_g1: String,
     pub gps_coordinates: Option<GpsCoordsFixed>,
     pub gps_source: GpsSource,
 }

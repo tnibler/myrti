@@ -289,7 +289,6 @@ pub struct DbInsertAssetFile<'a> {
     pub width: i32,
     pub height: i32,
     pub rotation_correction: RotationCorrection,
-    pub exiftool_output: Cow<'a, [u8]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Insertable)]

@@ -3,6 +3,7 @@ use std::process::Stdio;
 use camino::Utf8Path as Path;
 use chrono::{DateTime, FixedOffset, NaiveDateTime, ParseResult, Utc};
 use eyre::{Context, Result, eyre};
+use serde::de::DeserializeOwned;
 use tokio::process::Command;
 
 pub mod exiftool {
@@ -105,39 +106,75 @@ pub mod exiftool {
 pub async fn read_media_metadata(
     path: &Path,
     (exiftool_path, args): (&Path, &[String]),
-) -> Result<(Vec<u8>, exiftool::Output)> {
+) -> Result<ExiftoolResult> {
+    let (json_g0, parsed): (String, exiftool::Output) = run_exiftool(
+        path,
+        &[
+            "-j",  // JSON
+            "-g0", // group headings (File, EXIF, MakerNotes, Copmosite)
+            "-n",  // no print conversion to human readable
+            "-u",  // include unknown tags
+        ],
+        (exiftool_path, args),
+    )
+    .await?;
+    let (json_g1, _): (String, serde_json::Value) = run_exiftool(
+        path,
+        &[
+            "-j",  // JSON
+            "-g1", // group headings (File, EXIF, MakerNotes, Copmosite)
+            "-a",  // include duplicates
+            "-u",  // include unknown tags
+                   // no -n, need print conversion for things like lens number -> name
+        ],
+        (exiftool_path, args),
+    )
+    .await?;
+    Ok(ExiftoolResult {
+        json_group_family_0: json_g0,
+        json_group_family_1: json_g1,
+        parsed,
+    })
+}
+
+#[derive(Debug, Clone)]
+pub struct ExiftoolResult {
+    pub json_group_family_0: String,
+    pub json_group_family_1: String,
+    pub parsed: exiftool::Output,
+}
+
+async fn run_exiftool<T: DeserializeOwned>(
+    path: &Path,
+    flags: &[&str],
+    (exiftool_path, args): (&Path, &[String]),
+) -> Result<(String, T)> {
     let mut command = Command::new(exiftool_path);
     command
         .args(args)
-        .args([
-            "-j", // JSON
-            "-g", // group headings (File, EXIF, Maker Notes, Copmosite)
-            "-n", // no print conversion to human readable
-            "-u", // include unknown tags
-        ])
+        .args(flags)
         .arg(path)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     tracing::trace!(command=?command.as_std());
     let child = command.spawn().wrap_err("failed to call exiftool")?;
     let output = child.wait_with_output().await.wrap_err("exiftool error")?;
-    let stderr_out = String::from_utf8_lossy(&output.stderr);
     if output.status.success() {
-        tracing::trace!(stderr=%stderr_out, status=%output.status, "exiftool exited");
+        tracing::trace!(status=%output.status, "exiftool exited normally");
     } else {
+        let stderr_out = String::from_utf8_lossy(&output.stderr);
         let stdout_out = String::from_utf8_lossy(&output.stdout);
         tracing::debug!(stdout=%stdout_out, stderr=%stderr_out, status=%output.status, "exiftool exited with error");
     }
 
-    let raw_json = output.stdout;
-    let json = serde_json::from_slice::<Vec<exiftool::Output>>(&raw_json)
+    let stdout = String::from_utf8(output.stdout).wrap_err("exiftool output is not UTF-8")?;
+    let json = serde_json::from_str::<Vec<T>>(&stdout)
         .wrap_err("failed to parse exiftool output")
         .and_then(|mut parsed| parsed.pop().ok_or(eyre!("JSON output is empty"))); // json is an array with a single element
     match json {
-        Ok(parsed) => Ok((raw_json, parsed)),
+        Ok(parsed) => Ok((stdout, parsed)),
         Err(err) => {
             let stderr = String::from_utf8_lossy_owned(output.stderr);
-            let stdout = String::from_utf8_lossy_owned(raw_json);
             tracing::error!(stderr, stdout, "failed to parse exiftool output");
             Err(err)
         }

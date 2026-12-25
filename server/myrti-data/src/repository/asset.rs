@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use camino::Utf8Path as Path;
 use chrono::Utc;
 use diesel::connection::SimpleConnection;
-use diesel::dsl::{delete, json, update};
+use diesel::dsl::{delete, json, json_array_2, json_extract_json_1, update};
 use diesel::query_builder::QueryBuilder;
 use diesel::sql_types::{BigInt, Integer, Json, Nullable, Text};
 use diesel::sqlite::SqliteQueryBuilder;
@@ -678,10 +678,15 @@ pub fn create_asset(conn: &mut DbConn, create_asset: CreateAsset) -> Result<Asse
             width: create_asset.base.size.width,
             height: create_asset.base.size.height,
             rotation_correction: create_asset.base.rotation_correction,
-            exiftool_output: Cow::Borrowed(&create_asset.base.exiftool_output),
         };
         let file_id: i64 = insert_into(schema::AssetFile::table)
-            .values(insertable_file)
+            .values((
+                insertable_file,
+                schema::AssetFile::exiftool_output.eq(make_exiftool_json_array2(
+                    &create_asset.base.exiftool_output_g0,
+                    &create_asset.base.exiftool_output_g1,
+                )),
+            ))
             .returning(schema::AssetFile::file_id)
             .get_result(conn)
             .wrap_err("error inserting AssetFile")?;
@@ -781,9 +786,9 @@ pub fn insert_asset_thumbnail(
     Ok(AssetThumbnailId(id))
 }
 
-pub fn get_exiftool_output(conn: &mut DbConn, file_id: FileId) -> Result<Vec<u8>> {
+pub fn get_exiftool_output(conn: &mut DbConn, file_id: FileId) -> Result<String> {
     use schema::AssetFile;
-    let exiftool_output: Vec<u8> = AssetFile::table
+    let exiftool_output: String = AssetFile::table
         .filter(AssetFile::file_id.eq(file_id.0))
         .select(AssetFile::exiftool_output)
         .get_result(conn)
@@ -1098,12 +1103,31 @@ pub fn set_assets_hidden(conn: &mut DbConn, set_hidden: bool, asset_ids: &[Asset
     Ok(())
 }
 
+use diesel::helper_types::*;
+
+#[diesel::dsl::auto_type]
+fn make_exiftool_json_array2<'a>(exiftool_json_g0: &'a str, exiftool_json_g1: &'a str) -> _ {
+    let g0 = json_extract_json_1(json(exiftool_json_g0.into_sql::<Text>()), "$[0]");
+    let g1 = json_extract_json_1(json(exiftool_json_g1.into_sql::<Text>()), "$[0]");
+    json_array_2(g0, g1).cast::<Text>()
+}
+
 #[tracing::instrument(level = "trace", skip(conn))]
-pub fn set_exiftool_output(conn: &mut DbConn, file_id: FileId, exiftool_json: &[u8]) -> Result<()> {
+pub fn set_exiftool_output(
+    conn: &mut DbConn,
+    file_id: FileId,
+    exiftool_json_g0: &str,
+    exiftool_json_g1: &str,
+) -> Result<()> {
     conn.transaction(|conn| {
         let n_affected = update(schema::AssetFile::table)
             .filter(schema::AssetFile::file_id.eq(file_id))
-            .set(schema::AssetFile::exiftool_output.eq(exiftool_json))
+            .set(
+                schema::AssetFile::exiftool_output.eq(make_exiftool_json_array2(
+                    exiftool_json_g0,
+                    exiftool_json_g1,
+                )),
+            )
             .execute(conn)
             .wrap_err("error updating column AssetFile.exiftool_output")?;
         if n_affected == 1 {

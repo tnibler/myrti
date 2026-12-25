@@ -7,7 +7,7 @@ use myrti_data::model::*;
 use myrti_data::repository::duplicate_asset::NewDuplicateFile;
 use myrti_data::{interact, repository};
 
-use crate::processing::media_metadata::exiftool;
+use crate::processing::media_metadata::{ExiftoolResult, exiftool};
 use crate::processing::video::ffprobe_get_streams;
 use crate::{
     config,
@@ -53,12 +53,15 @@ pub async fn try_index_file(
                 } => original_file,
             };
             tracing::trace!(file_id=%file.id, path=%file.file_path(), "rerun exiftool");
-            let (exiftool_json, _) = read_media_metadata(path, bin_paths.exiftool_path())
-                .await
-                .wrap_err("could not read file metadata")?;
+            let result = read_media_metadata(path, bin_paths.exiftool_path()).await?;
             let conn = pool.get().await?;
             conn.interact_sync(move |conn| {
-                repository::asset::set_exiftool_output(conn, file.id, &exiftool_json)
+                repository::asset::set_exiftool_output(
+                    conn,
+                    file.id,
+                    &result.json_group_family_0,
+                    &result.json_group_family_1,
+                )
             })
             .await??;
             return Ok(None);
@@ -98,7 +101,11 @@ async fn index_file(
     }
     let exiftool_path = bin_paths.exiftool_path();
     let ffprobe_path = bin_paths.ffprobe_path();
-    let (exiftool_json, metadata) = read_media_metadata(path, exiftool_path)
+    let ExiftoolResult {
+        json_group_family_0,
+        json_group_family_1,
+        parsed: metadata,
+    } = read_media_metadata(path, exiftool_path)
         .await
         .wrap_err("could not read file metadata")?;
     let file_type = match &metadata.file.file_type {
@@ -301,7 +308,8 @@ async fn index_file(
         size,
         is_hidden: false,
         rotation_correction: Default::default(),
-        exiftool_output: exiftool_json,
+        exiftool_output_g0: json_group_family_0,
+        exiftool_output_g1: json_group_family_1,
         hash: Some(hash),
         gps_coordinates: coordinates,
         gps_source,

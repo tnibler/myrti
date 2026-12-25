@@ -64,7 +64,7 @@ diesel::table! {
         rotation_correction -> Integer,
         mirror_correction -> Integer,
         thumb_hash -> Nullable<Text>,
-        exiftool_output -> Blob,
+        exiftool_output -> Text,
     }
 }
 
